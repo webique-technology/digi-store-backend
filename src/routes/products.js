@@ -1,0 +1,142 @@
+const router = require("express").Router();
+const auth = require("../middleware/auth");
+const { upload, removeFile } = require("../middleware/upload");
+const Product = require("../models/Product");
+const { ok, fail, paginate, pageMeta, slugify, escapeRegex } = require("../utils/respond");
+
+router.use(auth);
+
+const imagesUpload = upload("products").array("images[]", 10);
+
+const parseJSON = (v, fallback) => {
+  try {
+    return v ? JSON.parse(v) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const num = (v, fallback = 0) => (v === undefined || v === "" || v === null ? fallback : Number(v));
+
+const uniqueSlug = async (title, exceptId) => {
+  const base = slugify(title) || "product";
+  let slug = base;
+  for (let i = 2; await Product.exists({ slug, _id: { $ne: exceptId } }); i++) slug = `${base}-${i}`;
+  return slug;
+};
+
+const readFields = (body) => {
+  const errors = {};
+  if (!String(body.title || "").trim()) errors.title = "Required";
+  if (!body.category_id) errors.category_id = "Required";
+  if (!(num(body.price, NaN) >= 0)) errors.price = "Enter a valid price";
+  const sale = num(body.sale_price, null);
+  if (sale !== null && sale >= num(body.price)) errors.sale_price = "Sale price must be lower than price";
+
+  return {
+    errors,
+    fields: {
+      title: String(body.title || "").trim(),
+      category: body.category_id,
+      price: num(body.price),
+      sale_price: sale,
+      stock: num(body.stock),
+      status: num(body.status, 1),
+      is_bestseller: num(body.is_bestseller),
+      description: body.description || "",
+      meta_title: body.meta_title || "",
+      meta_description: body.meta_description || "",
+    },
+  };
+};
+
+// Tokens: "e<existingImageId>" for kept images, "n<index>" for files in images[]
+const buildImages = (existing, files, body) => {
+  const deleted = parseJSON(body.delete_images, []).map(String);
+  const kept = existing.filter((img) => !deleted.includes(String(img._id)));
+  const byToken = {};
+  kept.forEach((img) => (byToken[`e${img._id}`] = { _id: img._id, image_path: img.image_path, type: img.type }));
+  files.forEach((f, i) => (byToken[`n${i}`] = { image_path: f.relPath }));
+
+  const order = parseJSON(body.image_order, []).filter((t) => byToken[t]);
+  Object.keys(byToken).forEach((t) => !order.includes(t) && order.push(t));
+
+  const primary = byToken[body.primary_image] ? body.primary_image : order[0];
+  const images = order.map((t, i) => ({ ...byToken[t], sort_order: i, is_primary: t === primary }));
+  const removed = existing.filter((img) => deleted.includes(String(img._id))).map((img) => img.image_path);
+  return { images, removed };
+};
+
+router.get("/", async (req, res) => {
+  const { q, status, category } = req.query;
+  const { page, limit, skip } = paginate(req.query, 100);
+  const filter = {};
+  if (q) filter.title = { $regex: escapeRegex(q), $options: "i" };
+  if (status !== undefined && status !== "") filter.status = Number(status);
+  if (category) filter.category = category;
+
+  const [rows, total] = await Promise.all([
+    Product.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).populate("category", "name slug"),
+    Product.countDocuments(filter),
+  ]);
+  ok(res, rows, pageMeta(total, page, limit));
+});
+
+router.get("/:id", async (req, res) => {
+  const product = await Product.findById(req.params.id).populate("category", "name slug");
+  if (!product) return fail(res, 404, "Product not found");
+  ok(res, product);
+});
+
+router.post("/", imagesUpload, async (req, res) => {
+  const files = req.files || [];
+  const { errors, fields } = readFields(req.body);
+  if (Object.keys(errors).length) {
+    files.forEach((f) => removeFile(f.relPath));
+    return fail(res, 422, "Please check the form", errors);
+  }
+
+  const { images } = buildImages([], files, req.body);
+  const product = await Product.create({ ...fields, images, slug: await uniqueSlug(fields.title) });
+  ok(res, product, {}, "Product created");
+});
+
+router.post("/:id", imagesUpload, async (req, res) => {
+  const files = req.files || [];
+  const product = await Product.findById(req.params.id);
+  const { errors, fields } = readFields(req.body);
+  if (!product || Object.keys(errors).length) {
+    files.forEach((f) => removeFile(f.relPath));
+    return product ? fail(res, 422, "Please check the form", errors) : fail(res, 404, "Product not found");
+  }
+
+  const { images, removed } = buildImages(product.images, files, req.body);
+  if (images.length > 10) {
+    files.forEach((f) => removeFile(f.relPath));
+    return fail(res, 422, "Max 10 images", { images: "Max 10 images" });
+  }
+
+  if (fields.title !== product.title) fields.slug = await uniqueSlug(fields.title, product._id);
+  product.set({ ...fields, images });
+  await product.save();
+  removed.forEach(removeFile);
+  ok(res, product, {}, "Product updated");
+});
+
+router.patch("/:id", async (req, res) => {
+  const update = {};
+  if (req.body.status !== undefined) update.status = Number(req.body.status);
+  if (req.body.is_bestseller !== undefined) update.is_bestseller = Number(req.body.is_bestseller);
+  const product = await Product.findByIdAndUpdate(req.params.id, update, { new: true });
+  if (!product) return fail(res, 404, "Product not found");
+  ok(res, product);
+});
+
+router.delete("/:id", async (req, res) => {
+  const product = await Product.findByIdAndDelete(req.params.id);
+  if (!product) return fail(res, 404, "Product not found");
+  product.images.forEach((img) => removeFile(img.image_path));
+  ok(res, null, {}, "Product deleted");
+});
+
+module.exports = router;

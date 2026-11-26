@@ -1,0 +1,38 @@
+[
+  {
+    "title": "Thoughtful gifts, made by hand",
+    "subtitle": "Make every celebration feel a little more special.",
+    "link_url": "/products",
+    "image_desktop": "banners/hero-1-desktop.webp",
+    "image_mobile": "banners/hero-1-mobile.webp",
+    "sort_order": 1,
+    "status": 1
+  },
+  {
+    "title": "Gifts that make an impression",
+    "subtitle": "Discover keepsake boxes and beautifully wrapped moments.",
+    "link_url": "/products?category=gift-sets",
+    "image_desktop": "banners/hero-2-desktop.webp",
+    "image_mobile": "banners/hero-2-mobile.webp",
+    "sort_order": 2,
+    "status": 1
+  },
+  {
+    "title": "A little something, made with love",
+    "subtitle": "Shop handcrafted bags, décor and stationery.",
+    "link_url": "/products",
+    "image_desktop": "banners/hero-3-desktop.webp",
+    "image_mobile": "banners/hero-3-mobile.webp",
+    "sort_order": 3,
+    "status": 1
+  },
+  {
+    "title": "Devotion, handcrafted",
+    "subtitle": "Varkari and festival sets for your home mandir.",
+    "link_url": "/products",
+    "image_desktop": "banners/hero-4-desktop.webp",
+    "image_mobile": "banners/hero-4-mobile.webp",
+    "sort_order": 4,
+    "status": 1
+  }
+]

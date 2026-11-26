@@ -1,0 +1,188 @@
+[
+  {
+    "name": "Gift Bags & Wraps",
+    "slug": "gift-bags-wraps",
+    "image": "categories/gift-bags-wraps.jpg",
+    "status": 1
+  },
+  {
+    "name": "Small Gift Bags",
+    "slug": "small-bags",
+    "image": null,
+    "status": 1
+  },
+  {
+    "name": "Boxes & Baskets",
+    "slug": "boxes-baskets",
+    "image": "categories/boxes-baskets.jpg",
+    "status": 1
+  },
+  {
+    "name": "Shaped Boxes",
+    "slug": "shaped-boxes",
+    "image": "categories/shaped-boxes.jpg",
+    "status": 1
+  },
+  {
+    "name": "Diwali",
+    "slug": "diwali",
+    "image": null,
+    "status": 1
+  },
+  {
+    "name": "Diwali Box",
+    "slug": "diwali-box",
+    "image": "categories/diwali-box.jpg",
+    "status": 1
+  },
+  {
+    "name": "Diwali Wall Decor",
+    "slug": "diwali-wall-decor",
+    "image": "categories/diwali-wall-decor.jpg",
+    "status": 1
+  },
+  {
+    "name": "Diwali Floor Decor",
+    "slug": "diwali-floor-decor",
+    "image": "categories/diwali-floor-decor.jpg",
+    "status": 1
+  },
+  {
+    "name": "Gift Sets",
+    "slug": "gift-sets",
+    "image": "categories/gift-sets.jpg",
+    "status": 1
+  },
+  {
+    "name": "Decor",
+    "slug": "decor",
+    "image": "categories/decor.jpg",
+    "status": 1
+  },
+  {
+    "name": "Wall Decor",
+    "slug": "wall-decor",
+    "image": null,
+    "status": 1
+  },
+  {
+    "name": "Floor Decor",
+    "slug": "floor-decor",
+    "image": null,
+    "status": 1
+  },
+  {
+    "name": "Lamps",
+    "slug": "lamps",
+    "image": "categories/lamps.jpg",
+    "status": 1
+  },
+  {
+    "name": "Karwachauth",
+    "slug": "karwachauth",
+    "image": null,
+    "status": 1
+  },
+  {
+    "name": "Essentials",
+    "slug": "essentials",
+    "image": null,
+    "status": 1
+  },
+  {
+    "name": "DIY & Notebooks",
+    "slug": "diy-notebooks",
+    "image": "categories/diy-notebooks.jpg",
+    "status": 1
+  },
+  {
+    "name": "Combos",
+    "slug": "combos",
+    "image": null,
+    "status": 1
+  },
+  {
+    "name": "Birth Announcements",
+    "slug": "birth-announcements",
+    "image": null,
+    "status": 1
+  },
+  {
+    "name": "Ganpati",
+    "slug": "ganpati",
+    "image": null,
+    "status": 1
+  },
+  {
+    "name": "Shagun",
+    "slug": "shagun",
+    "image": "categories/shagun.jpg",
+    "status": 1
+  },
+  {
+    "name": "Ganesh Festival",
+    "slug": "ganesh-festival",
+    "image": "categories/ganesh-festival.webp",
+    "status": 1
+  },
+  {
+    "name": "Diwali Festival",
+    "slug": "diwali-festival",
+    "image": "categories/diwali-festival.webp",
+    "status": 1
+  },
+  {
+    "name": "Independence Day",
+    "slug": "independence-day",
+    "image": "categories/independence-day.webp",
+    "status": 1
+  },
+  {
+    "name": "Makar Sankranti",
+    "slug": "makar-sankranti",
+    "image": "categories/makar-sankranti.webp",
+    "status": 1
+  },
+  {
+    "name": "Gift Packaging",
+    "slug": "gift-packaging",
+    "image": "categories/gift-packaging.webp",
+    "status": 1
+  },
+  {
+    "name": "Christmas Festival",
+    "slug": "christmas-festival",
+    "image": "categories/christmas-festival.webp",
+    "status": 1
+  },
+  {
+    "name": "Holi Festival",
+    "slug": "holi-festival",
+    "image": "categories/holi-festival.webp",
+    "status": 1
+  },
+  {
+    "name": "Valentine Day",
+    "slug": "valentine-day",
+    "image": "categories/valentine-day.webp",
+    "status": 1
+  },
+  {
+    "name": "Decorative Wax Candle",
+    "slug": "decorative-wax-candle",
+    "image": "categories/decorative-wax-candle.jpg",
+    "status": 1
+  },
+  {
+    "name": "Diwali Kandil",
+    "slug": "diwali-kandil",
+    "image": null,
+    "status": 1
+  },
+  {
+    "name": "Diwali Gift Box",
+    "slug": "diwali-gift-box",
+    "image": null,
+    "status": 1
+  }
+]
