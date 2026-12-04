@@ -583,13 +583,28 @@
       "Chhatrapati Shivaji Maharaj-themed artwork with golden detailing and yellow tassels",
       "Suitable for Diwali, festive entrances, balconies and home decoration"
     ],
-    "specifications": {
-      "Brand": "DIGI ART'S",
-      "Product": "Chhatrapati Kandil",
-      "Pack Quantity": "1",
-      "Dimensions": "50.8 cm H × 20.32 cm W (20 × 8 inch)",
-      "Material": "Paper; hanging thread included"
-    }
+    "specifications": [
+      {
+        "label": "Brand",
+        "value": "DIGI ART'S"
+      },
+      {
+        "label": "Product",
+        "value": "Chhatrapati Kandil"
+      },
+      {
+        "label": "Pack Quantity",
+        "value": "1"
+      },
+      {
+        "label": "Dimensions",
+        "value": "50.8 cm H × 20.32 cm W (20 × 8 inch)"
+      },
+      {
+        "label": "Material",
+        "value": "Paper; hanging thread included"
+      }
+    ]
   },
   {
     "title": "DIGI ART'S Diwali Kandil Hanging Paper Lantern with PVC Print | Pack of 1",

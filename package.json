@@ -4,13 +4,15 @@
   "private": true,
   "main": "src/index.js",
   "scripts": {
-    "dev": "node --watch --env-file=.env src/index.js",
-    "start": "node --env-file=.env src/index.js",
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js",
     "seed:admin": "node --env-file=.env scripts/seed-admin.js",
     "seed:categories": "node --env-file=.env scripts/seed-categories.js",
     "seed:products": "node --env-file=.env scripts/seed-products.js",
     "seed:blogs": "node --env-file=.env scripts/seed-blogs.js",
     "seed:banners": "node --env-file=.env scripts/seed-banners.js",
+    "seed:videos": "node --env-file=.env scripts/seed-videos.js",
+    "migrate:categories": "node --env-file=.env scripts/migrate-categories.js",
     "images:optimize": "node scripts/optimize-images.js"
   },
   "dependencies": {

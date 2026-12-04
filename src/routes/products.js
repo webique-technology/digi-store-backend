@@ -3,6 +3,7 @@ const auth = require("../middleware/auth");
 const { upload, removeFile } = require("../middleware/upload");
 const Product = require("../models/Product");
 const { ok, fail, paginate, pageMeta, slugify, escapeRegex } = require("../utils/respond");
+const { isId, resolveProductCategories } = require("../utils/categories");
 
 router.use(auth);
 
@@ -25,19 +26,54 @@ const uniqueSlug = async (title, exceptId) => {
   return slug;
 };
 
+const MAX_FEATURES = 20;
+const MAX_SPECS = 30;
+
+// Returns { features } or { error }
+const readFeatures = (raw) => {
+  const list = parseJSON(raw, null);
+  if (!Array.isArray(list)) return { error: "Invalid features" };
+  const features = list.map((f) => String(f ?? "").trim()).filter(Boolean);
+  if (features.length > MAX_FEATURES) return { error: `Up to ${MAX_FEATURES} features` };
+  if (features.some((f) => f.length > 300)) return { error: "Each feature must be under 300 characters" };
+  return { features };
+};
+
+// Returns { specifications } or { error }
+const readSpecifications = (raw) => {
+  const list = parseJSON(raw, null);
+  if (!Array.isArray(list)) return { error: "Invalid specifications" };
+  const rows = list
+    .map((r) => ({ label: String(r?.label ?? "").trim(), value: String(r?.value ?? "").trim() }))
+    .filter((r) => r.label || r.value);
+  if (rows.some((r) => !r.label || !r.value)) return { error: "Fill in both the name and value for each specification" };
+  if (rows.length > MAX_SPECS) return { error: `Up to ${MAX_SPECS} specifications` };
+  if (rows.some((r) => r.label.length > 60 || r.value.length > 300)) return { error: "Specification name or value is too long" };
+  return { specifications: rows };
+};
+
 const readFields = (body) => {
   const errors = {};
   if (!String(body.title || "").trim()) errors.title = "Required";
-  if (!body.category_id) errors.category_id = "Required";
   if (!(num(body.price, NaN) >= 0)) errors.price = "Enter a valid price";
   const sale = num(body.sale_price, null);
   if (sale !== null && sale >= num(body.price)) errors.sale_price = "Sale price must be lower than price";
+
+  // Only touch features/specifications when the form sends them
+  const extras = {};
+  if (body.features !== undefined) {
+    const r = readFeatures(body.features);
+    r.error ? (errors.features = r.error) : (extras.features = r.features);
+  }
+  if (body.specifications !== undefined) {
+    const r = readSpecifications(body.specifications);
+    r.error ? (errors.specifications = r.error) : (extras.specifications = r.specifications);
+  }
 
   return {
     errors,
     fields: {
       title: String(body.title || "").trim(),
-      category: body.category_id,
       price: num(body.price),
       sale_price: sale,
       stock: num(body.stock),
@@ -46,6 +82,7 @@ const readFields = (body) => {
       description: body.description || "",
       meta_title: body.meta_title || "",
       meta_description: body.meta_description || "",
+      ...extras,
     },
   };
 };
@@ -67,23 +104,43 @@ const buildImages = (existing, files, body) => {
   return { images, removed };
 };
 
+// Adds category/subcategory to the fields, or merges their errors
+const withCategories = async (body, errors, fields) => {
+  const r = await resolveProductCategories(body.category_id, body.subcategory_id);
+  Object.assign(errors, r.errors);
+  if (r.category) {
+    fields.category = r.category._id;
+    fields.subcategory = r.subcategory?._id || null;
+  }
+};
+
+const CATEGORY_FIELDS = [
+  { path: "category", select: "name slug" },
+  { path: "subcategory", select: "name slug" },
+];
+
 router.get("/", async (req, res) => {
-  const { q, status, category } = req.query;
+  const { q, status, category, subcategory } = req.query;
   const { page, limit, skip } = paginate(req.query, 100);
   const filter = {};
-  if (q) filter.title = { $regex: escapeRegex(q), $options: "i" };
+  if (q) {
+    const rx = { $regex: escapeRegex(q), $options: "i" };
+    filter.$or = [{ title: rx }, { slug: rx }];
+  }
   if (status !== undefined && status !== "") filter.status = Number(status);
-  if (category) filter.category = category;
+  if (isId(category)) filter.category = category;
+  if (subcategory === "none") filter.subcategory = null;
+  else if (isId(subcategory)) filter.subcategory = subcategory;
 
   const [rows, total] = await Promise.all([
-    Product.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).populate("category", "name slug"),
+    Product.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).populate(CATEGORY_FIELDS),
     Product.countDocuments(filter),
   ]);
   ok(res, rows, pageMeta(total, page, limit));
 });
 
 router.get("/:id", async (req, res) => {
-  const product = await Product.findById(req.params.id).populate("category", "name slug");
+  const product = await Product.findById(req.params.id).populate(CATEGORY_FIELDS);
   if (!product) return fail(res, 404, "Product not found");
   ok(res, product);
 });
@@ -91,6 +148,7 @@ router.get("/:id", async (req, res) => {
 router.post("/", imagesUpload, async (req, res) => {
   const files = req.files || [];
   const { errors, fields } = readFields(req.body);
+  await withCategories(req.body, errors, fields);
   if (Object.keys(errors).length) {
     files.forEach((f) => removeFile(f.relPath));
     return fail(res, 422, "Please check the form", errors);
@@ -105,6 +163,7 @@ router.post("/:id", imagesUpload, async (req, res) => {
   const files = req.files || [];
   const product = await Product.findById(req.params.id);
   const { errors, fields } = readFields(req.body);
+  if (product) await withCategories(req.body, errors, fields);
   if (!product || Object.keys(errors).length) {
     files.forEach((f) => removeFile(f.relPath));
     return product ? fail(res, 422, "Please check the form", errors) : fail(res, 404, "Product not found");
