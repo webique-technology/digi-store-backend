@@ -9,6 +9,13 @@ const Subscriber = require("../models/Subscriber");
 const { optionalCustomer } = require("../middleware/auth");
 const { ok, fail, paginate, pageMeta, escapeRegex } = require("../utils/respond");
 const { round, unitPrice, effectivePrice, shippingFor, applyCoupon } = require("../utils/pricing");
+const { hiddenCategoryIds, productCounts } = require("../utils/categories");
+
+const CATEGORY_FIELDS = [
+  { path: "category", select: "name slug" },
+  { path: "subcategory", select: "name slug" },
+];
+const RELATED_LIMIT = 4;
 
 const SORTS = {
   newest: { createdAt: -1 },
@@ -19,8 +26,10 @@ const SORTS = {
 
 router.get("/banners", async (req, res) => {
   const now = new Date();
+  const placement = req.query.placement ? String(req.query.placement) : null;
   const banners = await Banner.find({
     status: 1,
+    ...(placement && Banner.inPlacement(placement)),
     $and: [
       { $or: [{ start_date: null }, { start_date: { $lte: now } }] },
       { $or: [{ end_date: null }, { end_date: { $gte: now } }] },
@@ -29,24 +38,54 @@ router.get("/banners", async (req, res) => {
   ok(res, banners);
 });
 
-router.get("/categories", async (req, res) => {
+// Active categories (a hidden parent hides its subcategories), sorted, with product counts
+const visibleCategories = async () => {
+  const hidden = await hiddenCategoryIds();
   const [categories, counts] = await Promise.all([
-    Category.find({ status: 1 }).sort({ name: 1 }),
-    Product.aggregate([{ $match: { status: 1 } }, { $group: { _id: "$category", n: { $sum: 1 } } }]),
+    Category.find({ _id: { $nin: hidden } }).sort({ sort_order: 1, name: 1 }),
+    productCounts({ status: 1, category: { $nin: hidden }, subcategory: { $nin: hidden } }),
   ]);
-  const countMap = Object.fromEntries(counts.map((c) => [String(c._id), c.n]));
-  ok(res, categories.map((c) => ({ ...c.toJSON(), product_count: countMap[c.id] || 0 })));
+  return { hidden, rows: categories.map((c) => ({ ...c.toJSON(), product_count: counts[c.id] || 0 })) };
+};
+
+router.get("/categories", async (req, res) => {
+  const { rows } = await visibleCategories();
+  ok(res, rows);
+});
+
+router.get("/categories/tree", async (req, res) => {
+  const { rows } = await visibleCategories();
+  const top = rows.filter((c) => !c.parent_id).map((c) => ({ ...c, children: [] }));
+  const byId = Object.fromEntries(top.map((c) => [String(c.id), c]));
+  rows.forEach((c) => c.parent_id && byId[String(c.parent_id)]?.children.push(c));
+  ok(res, top);
 });
 
 router.get("/products", async (req, res) => {
   const { category, min, max, q, sort, bestseller, in_stock } = req.query;
   const { page, limit, skip } = paginate(req.query);
 
-  const match = { status: 1 };
+  const hidden = await hiddenCategoryIds();
+  const match = { status: 1, category: { $nin: hidden }, subcategory: { $nin: hidden } };
+  let categoryMeta = null;
   if (category) {
-    const cat = await Category.findOne({ slug: category });
+    const cat = await Category.findOne({ slug: category, _id: { $nin: hidden } }).populate("parent", "name slug");
     if (!cat) return ok(res, [], pageMeta(0, page, limit));
-    match.category = cat._id;
+    if (cat.parent) match.subcategory = cat._id;
+    else match.category = cat._id;
+
+    const children = cat.parent ? [] : await Category.find({ parent: cat._id, _id: { $nin: hidden } }).sort({ sort_order: 1, name: 1 });
+    const counts = children.length ? await productCounts({ status: 1, category: cat._id }) : {};
+    categoryMeta = {
+      id: cat.id,
+      name: cat.name,
+      slug: cat.slug,
+      description: cat.description,
+      meta_title: cat.meta_title,
+      meta_description: cat.meta_description,
+      parent: cat.parent ? { name: cat.parent.name, slug: cat.parent.slug } : null,
+      children: children.map((c) => ({ id: c.id, name: c.name, slug: c.slug, product_count: counts[c.id] || 0 })),
+    };
   }
   if (q) match.title = { $regex: escapeRegex(q), $options: "i" };
   if (bestseller === "1") match.is_bestseller = 1;
@@ -65,26 +104,37 @@ router.get("/products", async (req, res) => {
   ]);
 
   const ids = result.ids.map((r) => String(r._id));
-  const products = await Product.find({ _id: { $in: ids } }).populate("category", "name slug");
+  const products = await Product.find({ _id: { $in: ids } }).populate(CATEGORY_FIELDS);
   products.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
 
-  ok(res, products, pageMeta(result.total[0]?.n || 0, page, limit));
+  ok(res, products, { ...pageMeta(result.total[0]?.n || 0, page, limit), category: categoryMeta });
 });
 
 router.get("/products/:slug", async (req, res) => {
-  const product = await Product.findOne({ slug: req.params.slug, status: 1 }).populate("category", "name slug");
+  const product = await Product.findOne({ slug: req.params.slug, status: 1 }).populate(CATEGORY_FIELDS);
   if (!product) return fail(res, 404, "Product not found");
   product.images.sort((a, b) => b.is_primary - a.is_primary || a.sort_order - b.sort_order);
   ok(res, product);
 });
 
+// Same subcategory first, then the rest of the parent category
 router.get("/products/:slug/related", async (req, res) => {
   const product = await Product.findOne({ slug: req.params.slug, status: 1 });
   if (!product) return fail(res, 404, "Product not found");
-  const related = await Product.find({ category: product.category, status: 1, _id: { $ne: product._id } })
-    .sort({ is_bestseller: -1, createdAt: -1 })
-    .limit(4)
-    .populate("category", "name slug");
+  const hidden = await hiddenCategoryIds();
+  const base = { status: 1, category: { $nin: hidden }, subcategory: { $nin: hidden } };
+  const related = [];
+  const scopes = [product.subcategory && { subcategory: product.subcategory }, product.category && { category: product.category }];
+  for (const scope of scopes.filter(Boolean)) {
+    if (related.length >= RELATED_LIMIT) break;
+    const exclude = [product._id, ...related.map((p) => p._id)];
+    related.push(
+      ...(await Product.find({ $and: [base, scope], _id: { $nin: exclude } })
+        .sort({ is_bestseller: -1, createdAt: -1 })
+        .limit(RELATED_LIMIT - related.length)
+        .populate(CATEGORY_FIELDS))
+    );
+  }
   ok(res, related);
 });
 

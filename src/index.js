@@ -1,4 +1,10 @@
 const path = require("path");
+
+// Hosts that start this file directly (no --env-file) still pick up a local .env; real env vars win
+try {
+  process.loadEnvFile(path.join(__dirname, "..", ".env"));
+} catch {}
+
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -62,11 +68,15 @@ app.use("/uploads", express.static(path.join(__dirname, "..", "uploads")));
 app.use("/api", require("./routes/public"));
 app.use("/api/auth", require("./routes/customer"));
 app.use("/api/blogs", require("./routes/blogs"));
+app.use("/api/videos", require("./routes/publicVideos"));
+app.use("/api/bulk-enquiries", require("./routes/publicBulkEnquiries"));
 app.use("/api/admin", require("./routes/auth"));
 app.use("/api/admin/products", require("./routes/products"));
 app.use("/api/admin/banners", require("./routes/banners"));
+app.use("/api/admin/videos", require("./routes/videos"));
 app.use("/api/admin/categories", require("./routes/categories"));
 app.use("/api/admin/orders", require("./routes/orders"));
+app.use("/api/admin/bulk-enquiries", require("./routes/bulkEnquiries"));
 app.use("/api/admin/coupons", require("./routes/coupons"));
 app.use("/api/admin/messages", require("./routes/messages"));
 app.use("/api/admin/subscribers", require("./routes/subscribers"));

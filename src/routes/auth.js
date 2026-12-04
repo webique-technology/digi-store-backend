@@ -80,6 +80,8 @@ router.post("/password", auth, rateLimit({ name: "admin-password", windowMs: 15 
   const admin = await Admin.findById(req.admin.id).select("+password");
   if (!(await admin.checkPassword(current_password || "")))
     return fail(res, 422, "Validation failed", { current_password: "Current password is wrong" });
+  if (await admin.checkPassword(new_password))
+    return fail(res, 422, "Validation failed", { new_password: "Choose a password different from your current one" });
 
   admin.password = new_password;
   admin.token_version = (admin.token_version || 0) + 1;
