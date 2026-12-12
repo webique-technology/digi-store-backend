@@ -7,6 +7,7 @@ const Order = require("../models/Order");
 const Message = require("../models/Message");
 const Subscriber = require("../models/Subscriber");
 const { optionalCustomer } = require("../middleware/auth");
+const { getAnnouncement } = require("../utils/settings");
 const { ok, fail, paginate, pageMeta, escapeRegex } = require("../utils/respond");
 const { round, unitPrice, effectivePrice, shippingFor, applyCoupon } = require("../utils/pricing");
 const { hiddenCategoryIds, productCounts } = require("../utils/categories");
@@ -236,6 +237,10 @@ router.post("/contact", async (req, res) => {
 
   await Message.create({ name, phone, email, message });
   ok(res, null, {}, "Thanks! We will get back to you soon.");
+});
+
+router.get("/settings/announcement", async (req, res) => {
+  ok(res, await getAnnouncement());
 });
 
 router.post("/newsletter", async (req, res) => {

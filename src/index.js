@@ -81,6 +81,7 @@ app.use("/api/admin/coupons", require("./routes/coupons"));
 app.use("/api/admin/messages", require("./routes/messages"));
 app.use("/api/admin/subscribers", require("./routes/subscribers"));
 app.use("/api/admin/blogs", require("./routes/adminBlogs"));
+app.use("/api/admin/settings", require("./routes/settings"));
 
 app.use((req, res) => fail(res, 404, "Not found"));
 
