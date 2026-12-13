@@ -12,18 +12,22 @@ const STATUSES = ["new", "confirmed", "shipped", "delivered", "cancelled"];
 router.get("/", async (req, res) => {
   const { status, q } = req.query;
   const { page, limit, skip } = paginate(req.query, 100);
-  const filter = {};
-  if (status) filter.status = status;
+  const base = {};
   if (q) {
     const rx = { $regex: escapeRegex(q), $options: "i" };
-    filter.$or = [{ order_number: rx }, { customer_name: rx }, { phone: rx }];
+    base.$or = [{ order_number: rx }, { customer_name: rx }, { phone: rx }];
   }
+  const filter = STATUSES.includes(status) ? { ...base, status } : base;
 
-  const [rows, total] = await Promise.all([
+  const [rows, total, grouped] = await Promise.all([
     Order.find(filter).sort({ created_at: -1 }).skip(skip).limit(limit),
     Order.countDocuments(filter),
+    Order.aggregate([{ $match: base }, { $group: { _id: "$status", n: { $sum: 1 } } }]),
   ]);
-  ok(res, rows, pageMeta(total, page, limit));
+  const counts = Object.fromEntries(STATUSES.map((s) => [s, 0]));
+  for (const g of grouped) counts[g._id] = g.n;
+  counts.all = grouped.reduce((n, g) => n + g.n, 0);
+  ok(res, rows, { ...pageMeta(total, page, limit), counts });
 });
 
 router.get("/:id", async (req, res) => {

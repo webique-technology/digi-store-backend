@@ -9,6 +9,7 @@ const Order = require("../models/Order");
 const Message = require("../models/Message");
 const Product = require("../models/Product");
 const Banner = require("../models/Banner");
+const Subscriber = require("../models/Subscriber");
 const { ok, fail } = require("../utils/respond");
 
 const publicAdmin = (a) => ({ id: a.id, name: a.name, email: a.email, phone: a.phone, role: a.role });
@@ -92,15 +93,16 @@ router.post("/password", auth, rateLimit({ name: "admin-password", windowMs: 15 
 });
 
 router.get("/stats", auth, async (req, res) => {
-  const [orders_new, orders_total, messages_unread, products, low_stock, banners] = await Promise.all([
+  const [orders_new, orders_total, messages_unread, products, low_stock, banners, subscribers] = await Promise.all([
     Order.countDocuments({ status: "new" }),
     Order.countDocuments(),
     Message.countDocuments({ is_read: false }),
     Product.countDocuments(),
     Product.countDocuments({ stock: { $lte: 3 } }),
     Banner.countDocuments(),
+    Subscriber.countDocuments(),
   ]);
-  ok(res, { orders_new, orders_total, messages_unread, products, low_stock, banners });
+  ok(res, { orders_new, orders_total, messages_unread, products, low_stock, banners, subscribers });
 });
 
 module.exports = router;

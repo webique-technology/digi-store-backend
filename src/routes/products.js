@@ -4,6 +4,7 @@ const { upload, removeFile } = require("../middleware/upload");
 const Product = require("../models/Product");
 const { ok, fail, paginate, pageMeta, slugify, escapeRegex } = require("../utils/respond");
 const { isId, resolveProductCategories } = require("../utils/categories");
+const { cleanHtml } = require("../utils/html");
 
 router.use(auth);
 
@@ -79,7 +80,7 @@ const readFields = (body) => {
       stock: num(body.stock),
       status: num(body.status, 1),
       is_bestseller: num(body.is_bestseller),
-      description: body.description || "",
+      description: cleanHtml(body.description || ""),
       meta_title: body.meta_title || "",
       meta_description: body.meta_description || "",
       ...extras,
@@ -120,7 +121,7 @@ const CATEGORY_FIELDS = [
 ];
 
 router.get("/", async (req, res) => {
-  const { q, status, category, subcategory } = req.query;
+  const { q, status, category, subcategory, stock } = req.query;
   const { page, limit, skip } = paginate(req.query, 100);
   const filter = {};
   if (q) {
@@ -131,9 +132,11 @@ router.get("/", async (req, res) => {
   if (isId(category)) filter.category = category;
   if (subcategory === "none") filter.subcategory = null;
   else if (isId(subcategory)) filter.subcategory = subcategory;
+  if (stock === "low") filter.stock = { $lte: 3 };
+  const sort = stock === "low" ? { stock: 1, createdAt: -1 } : { createdAt: -1 };
 
   const [rows, total] = await Promise.all([
-    Product.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).populate(CATEGORY_FIELDS),
+    Product.find(filter).sort(sort).skip(skip).limit(limit).populate(CATEGORY_FIELDS),
     Product.countDocuments(filter),
   ]);
   ok(res, rows, pageMeta(total, page, limit));
