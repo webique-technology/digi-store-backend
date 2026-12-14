@@ -1,0 +1,81 @@
+{
+  "tree": [
+    {
+      "name": "Ganesh Festival",
+      "slug": "ganesh-festival",
+      "children": [
+        { "name": "DIY Makhar", "slug": "diy-makhar" },
+        { "name": "Varkari Set", "slug": "varkari-set" },
+        { "name": "Shivaji Maharaj Set", "slug": "shivaji-maharaj-set" },
+        { "name": "Other Set", "slug": "other-set" },
+        { "name": "Ganesh Decoration", "slug": "ganesh-decoration", "reuse": "ganpati" }
+      ]
+    },
+    {
+      "name": "Diwali Festival",
+      "slug": "diwali-festival",
+      "children": [
+        { "name": "Diwali Kandil", "slug": "diwali-kandil" },
+        { "name": "T-light Decoration", "slug": "t-light-decoration" },
+        { "name": "Paper Decoration", "slug": "paper-decoration" },
+        { "name": "Diwali Gift Box", "slug": "diwali-gift-box" },
+        { "name": "Rangoli Product", "slug": "rangoli-product" },
+        { "name": "T-light Candles", "slug": "t-light-candles" }
+      ]
+    },
+    {
+      "name": "Makar Sankranti",
+      "slug": "makar-sankranti",
+      "children": [
+        { "name": "Kite Hanging Frill", "slug": "kite-hanging-frill" },
+        { "name": "Kite Wall Set", "slug": "kite-wall-set" }
+      ]
+    },
+    {
+      "name": "Packaging Box",
+      "slug": "packaging-box",
+      "reuse": "gift-packaging",
+      "children": [
+        { "name": "Cavity Box", "slug": "cavity-box" },
+        { "name": "Hamper Box", "slug": "hamper-box" },
+        { "name": "Bags", "slug": "bags", "reuse": "small-bags" },
+        { "name": "Candle Box", "slug": "candle-box" },
+        { "name": "Premium Box", "slug": "premium-box" }
+      ]
+    },
+    { "name": "Independence Day", "slug": "independence-day" },
+    { "name": "Christmas Day", "slug": "christmas-day", "reuse": "christmas-festival" },
+    { "name": "Wax Candle", "slug": "wax-candle", "reuse": "decorative-wax-candle" },
+    { "name": "Valentine Day", "slug": "valentine-day" },
+    { "name": "Wall Hanging", "slug": "wall-hanging" },
+    { "name": "Table Standee", "slug": "table-standee" },
+    { "name": "Bamboo Products", "slug": "bamboo-products" }
+  ],
+
+  "unsorted": { "name": "Unsorted", "slug": "unsorted" },
+
+  "productRules": [
+    { "from": "makar-sankranti", "title": "frill|bunting|hanging", "to": "makar-sankranti/kite-hanging-frill" },
+    { "from": "makar-sankranti", "title": "wall|decoration|decor|combo", "to": "makar-sankranti/kite-wall-set" },
+    { "from": "makar-sankranti", "to": "makar-sankranti/kite-hanging-frill", "review": "No clear kite type in the title" },
+
+    { "from": "diwali-kandil", "to": "diwali-festival/diwali-kandil" },
+    { "from": "diwali-gift-box", "to": "diwali-festival/diwali-gift-box" },
+    { "from": "diwali-box", "to": "diwali-festival/diwali-gift-box" },
+    { "from": "diwali-floor-decor", "to": "diwali-festival/rangoli-product" },
+    { "from": "home", "title": "kandil", "to": "diwali-festival/diwali-kandil" },
+    { "from": "lamps", "to": "diwali-festival/paper-decoration", "review": "Paper lamp, closest fit" },
+
+    { "from": "ganpati", "to": "ganesh-festival/ganesh-decoration" },
+
+    { "from": "small-bags", "to": "packaging-box/bags" },
+    { "from": "gift-bags-wraps", "to": "packaging-box/bags" },
+    { "from": "combo", "to": "packaging-box/hamper-box" },
+    { "from": "gift-sets", "to": "packaging-box/hamper-box", "review": "Gift set, closest fit" },
+    { "from": "boxes-baskets", "to": "packaging-box/premium-box", "review": "Closest fit" },
+    { "from": "shaped-boxes", "to": "packaging-box/premium-box", "review": "Closest fit" },
+
+    { "from": "diwali-wall-decor", "to": "wall-hanging" },
+    { "from": "wall-decor", "to": "wall-hanging" }
+  ]
+}

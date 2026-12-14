@@ -1,4 +1,10 @@
 const path = require("path");
+
+// Hosts that start this file directly (no --env-file) still pick up a local .env; real env vars win
+try {
+  process.loadEnvFile(path.join(__dirname, "..", ".env"));
+} catch {}
+
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -17,7 +23,8 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
 }
 
 // Requests arrive through the Next.js proxy on the same host; trust its X-Forwarded-For for req.ip
-app.set("trust proxy", process.env.TRUST_PROXY || "loopback");
+const trustProxy = process.env.TRUST_PROXY || "loopback";
+app.set("trust proxy", /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
 app.disable("x-powered-by");
 
 app.use(
@@ -57,20 +64,28 @@ app.use((req, res, next) => {
   req.body ??= {};
   next();
 });
-app.use("/uploads", express.static(path.join(__dirname, "..", "uploads")));
+// Images are served by the R2 image Worker when configured; old /uploads/ links redirect there
+const images = require("./utils/images");
+if (images.REMOTE) app.use("/uploads", (req, res) => res.redirect(301, `${images.STORE_URL}${req.path}`));
+else app.use("/uploads", express.static(path.join(__dirname, "..", "uploads")));
 
 app.use("/api", require("./routes/public"));
 app.use("/api/auth", require("./routes/customer"));
 app.use("/api/blogs", require("./routes/blogs"));
+app.use("/api/videos", require("./routes/publicVideos"));
+app.use("/api/bulk-enquiries", require("./routes/publicBulkEnquiries"));
 app.use("/api/admin", require("./routes/auth"));
 app.use("/api/admin/products", require("./routes/products"));
 app.use("/api/admin/banners", require("./routes/banners"));
+app.use("/api/admin/videos", require("./routes/videos"));
 app.use("/api/admin/categories", require("./routes/categories"));
 app.use("/api/admin/orders", require("./routes/orders"));
+app.use("/api/admin/bulk-enquiries", require("./routes/bulkEnquiries"));
 app.use("/api/admin/coupons", require("./routes/coupons"));
 app.use("/api/admin/messages", require("./routes/messages"));
 app.use("/api/admin/subscribers", require("./routes/subscribers"));
 app.use("/api/admin/blogs", require("./routes/adminBlogs"));
+app.use("/api/admin/settings", require("./routes/settings"));
 
 app.use((req, res) => fail(res, 404, "Not found"));
 

@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const multer = require("multer");
-const { UPLOAD_ROOT, MAX_UPLOAD_MB, saveImage, removeFile } = require("../utils/images");
+const { UPLOAD_ROOT, REMOTE, MAX_UPLOAD_MB, saveImage, removeFile } = require("../utils/images");
 
 const CONCURRENCY = 4;
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -36,7 +36,7 @@ const processFiles = (folder) => async (req, res, next) => {
 };
 
 const upload = (folder) => {
-  fs.mkdirSync(path.join(UPLOAD_ROOT, folder), { recursive: true });
+  if (!REMOTE) fs.mkdirSync(path.join(UPLOAD_ROOT, folder), { recursive: true });
   const wrap = (method) => (...args) => [parser[method](...args), processFiles(folder)];
   return { single: wrap("single"), array: wrap("array"), fields: wrap("fields") };
 };

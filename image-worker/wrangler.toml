@@ -1,0 +1,14 @@
+name = "digi-arts-images"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "digiart-assets"
+
+[vars]
+# Sites allowed to embed and fetch images. Requests with no Referer (direct visits, server-side fetches) are also allowed.
+ALLOWED_ORIGINS = "https://digiarts.co.in,https://www.digiarts.co.in,https://silver-penguin-832612.hostingersite.com,http://localhost:3000"
+
+# UPLOAD_SECRET is set with: npx wrangler secret put UPLOAD_SECRET

@@ -5,6 +5,26 @@ const sharp = require("sharp");
 
 const UPLOAD_ROOT = path.join(__dirname, "..", "..", "uploads");
 
+// With IMAGE_STORE_URL + IMAGE_STORE_SECRET set, images live in R2 behind the image Worker (server/image-worker);
+// otherwise they are kept on local disk under uploads/ (local development).
+const STORE_URL = String(process.env.IMAGE_STORE_URL || "").replace(/\/+$/, "");
+const STORE_SECRET = process.env.IMAGE_STORE_SECRET || "";
+const REMOTE = Boolean(STORE_URL && STORE_SECRET);
+
+const storeRequest = async (method, relPath, body) => {
+  const res = await fetch(`${STORE_URL}/${relPath}`, {
+    method,
+    body,
+    headers: {
+      Authorization: `Bearer ${STORE_SECRET}`,
+      ...(body ? { "Content-Type": "image/webp", "Content-Length": String(body.length) } : {}),
+    },
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!res.ok && !(method === "DELETE" && res.status === 404))
+    throw new Error(`Image store ${method} ${relPath} failed with ${res.status}`);
+};
+
 // Keep in sync with frontend/lib/images.js
 const MAX_UPLOAD_MB = 10;
 const MAX_PIXELS = 50e6;
@@ -39,11 +59,12 @@ const exists = (relPath) => {
   return true;
 };
 
-// { small, medium, large } paths, or null when the image has no generated versions
+// { small, medium, large } paths, or null when the image has no generated versions.
+// In R2 every stored image has all three (uploads write them together; the migration copied them).
 const variantsOf = (relPath) => {
   if (!resolveUpload(relPath)) return null;
   const paths = Object.fromEntries(Object.entries(VARIANTS).map(([name, v]) => [name, variantPath(relPath, v)]));
-  return Object.values(paths).every(exists) ? paths : null;
+  return REMOTE || Object.values(paths).every(exists) ? paths : null;
 };
 
 const rawOf = ({ data, info: { width, height, channels } }) => sharp(data, { raw: { width, height, channels } });
@@ -86,16 +107,21 @@ const encodeVariants = async (input, names = Object.keys(VARIANTS)) => {
 };
 
 const writeVariants = async (relPath, buffers) => {
-  for (const [name, buffer] of Object.entries(buffers))
-    await fs.promises.writeFile(resolveUpload(variantPath(relPath, VARIANTS[name])), buffer);
+  for (const [name, buffer] of Object.entries(buffers)) {
+    const p = variantPath(relPath, VARIANTS[name]);
+    if (REMOTE) await storeRequest("PUT", p, buffer);
+    else await fs.promises.writeFile(resolveUpload(p), buffer);
+  }
 };
 
+// Fire-and-forget: a failed delete only leaves an unused file behind
 const removeFile = (relPath) => {
   if (!resolveUpload(relPath)) return;
   for (const v of Object.values(VARIANTS)) {
     const p = variantPath(relPath, v);
     known.delete(p);
-    fs.unlink(resolveUpload(p), () => {});
+    if (REMOTE) storeRequest("DELETE", p).catch((err) => console.error(err.message));
+    else fs.unlink(resolveUpload(p), () => {});
   }
 };
 
@@ -112,4 +138,4 @@ const saveImage = async (input, folder) => {
   return relPath;
 };
 
-module.exports = { UPLOAD_ROOT, MAX_UPLOAD_MB, VARIANTS, variantsOf, encodeVariants, writeVariants, saveImage, removeFile };
+module.exports = { UPLOAD_ROOT, REMOTE, STORE_URL, MAX_UPLOAD_MB, VARIANTS, variantsOf, encodeVariants, writeVariants, saveImage, removeFile };

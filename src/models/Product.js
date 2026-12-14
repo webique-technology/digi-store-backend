@@ -17,6 +17,7 @@ const productSchema = new mongoose.Schema(
     title: { type: String, required: true, trim: true },
     slug: { type: String, required: true, unique: true },
     category: { type: mongoose.Schema.Types.ObjectId, ref: "Category" },
+    subcategory: { type: mongoose.Schema.Types.ObjectId, ref: "Category", default: null },
     price: { type: Number, required: true, min: 0 },
     sale_price: { type: Number, default: null },
     stock: { type: Number, default: 0, min: 0 },
@@ -26,11 +27,23 @@ const productSchema = new mongoose.Schema(
     meta_title: { type: String, default: "" },
     meta_description: { type: String, default: "" },
     features: { type: [String], default: [] },
-    specifications: { type: Object, default: {} },
+    // Ordered label/value rows, e.g. { label: "Material", value: "Paper" }
+    specifications: {
+      type: [
+        new mongoose.Schema(
+          { label: { type: String, required: true, trim: true }, value: { type: String, required: true, trim: true } },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
     images: [imageSchema],
   },
   { timestamps: true }
 );
+
+productSchema.index({ category: 1, status: 1 });
+productSchema.index({ subcategory: 1, status: 1 });
 
 productSchema.virtual("primary_image").get(function () {
   const images = this.images || [];
@@ -50,6 +63,15 @@ productSchema.virtual("category_name").get(function () {
 });
 productSchema.virtual("category_slug").get(function () {
   return this.category?.slug || null;
+});
+productSchema.virtual("subcategory_id").get(function () {
+  return this.subcategory?._id || this.subcategory || null;
+});
+productSchema.virtual("subcategory_name").get(function () {
+  return this.subcategory?.name || null;
+});
+productSchema.virtual("subcategory_slug").get(function () {
+  return this.subcategory?.slug || null;
 });
 
 module.exports = mongoose.model("Product", productSchema);
