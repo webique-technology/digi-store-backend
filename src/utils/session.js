@@ -7,11 +7,16 @@ const TTL = { admin: 12 * HOUR, customer: 7 * 24 * HOUR };
 // Secure cookies work on http://localhost in Chromium/Firefox; set COOKIE_SECURE=false only for other local browsers.
 const secure = process.env.COOKIE_SECURE !== "false";
 
+// With the API on its own subdomain (api.digiarts.co.in), set COOKIE_DOMAIN=digiarts.co.in so the website's
+// own server (Next.js middleware guarding /admin and /account) also receives the session cookie.
+const domain = process.env.COOKIE_DOMAIN || undefined;
+
 const cookieOpts = (kind) => ({
   httpOnly: true,
   secure,
   sameSite: kind === "admin" ? "strict" : "lax",
   path: "/",
+  ...(domain ? { domain } : {}),
 });
 
 const normalizePhone = (v) => String(v || "").replace(/\D/g, "").slice(-10);

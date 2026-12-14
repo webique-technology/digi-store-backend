@@ -4,3 +4,5 @@ uploads/*
 !uploads/.gitkeep
 backups/
 reports/
+.wrangler
+.dev.vars

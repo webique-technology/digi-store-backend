@@ -13,7 +13,8 @@
     "seed:banners": "node --env-file=.env scripts/seed-banners.js",
     "seed:videos": "node --env-file=.env scripts/seed-videos.js",
     "migrate:categories": "node --env-file=.env scripts/migrate-categories.js",
-    "images:optimize": "node scripts/optimize-images.js"
+    "images:optimize": "node scripts/optimize-images.js",
+    "images:upload-r2": "node scripts/upload-images-to-r2.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
