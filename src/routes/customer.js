@@ -3,14 +3,17 @@ const { customerAuth, optionalCustomer } = require("../middleware/auth");
 const rateLimit = require("../middleware/rateLimit");
 const Customer = require("../models/Customer");
 const Order = require("../models/Order");
-const { sendOtp, verifyOtp } = require("../utils/otp");
+const { sendOtp, verifyOtp, sendThrottle } = require("../utils/otp");
 const { normalizePhone, startSession, endSession } = require("../utils/session");
 const { ok, fail, paginate, pageMeta } = require("../utils/respond");
+const shipping = require("../services/shipping");
 
 const MIN = 60 * 1000;
 const byPhone = (req) => normalizePhone(req.body.phone);
-const otpSendLimit = rateLimit({ name: "otp-send", windowMs: 15 * MIN, max: 3, key: byPhone, perIp: false });
+// Per-IP cap on top of the per-number throttle, against SMS pumping across many numbers
+const otpSendLimit = [rateLimit({ name: "otp-send-ip", windowMs: 60 * MIN, max: 15 }), sendThrottle("customer")];
 const otpVerifyLimit = rateLimit({ name: "otp-verify", windowMs: 15 * MIN, max: 5, key: byPhone, perIp: false });
+const trackLimit = rateLimit({ name: "track", windowMs: 10 * MIN, max: 30 });
 
 const invalidPhone = (res) => fail(res, 422, "Enter a valid 10-digit mobile number", { phone: "Enter a valid 10-digit mobile number" });
 
@@ -18,7 +21,7 @@ router.post("/otp/send", otpSendLimit, async (req, res) => {
   const phone = normalizePhone(req.body.phone);
   if (phone.length !== 10) return invalidPhone(res);
   await sendOtp(phone);
-  ok(res, null, {}, "OTP sent");
+  ok(res, res.locals.otpResend, {}, "OTP sent");
 });
 
 router.post("/otp/verify", otpVerifyLimit, async (req, res) => {
@@ -117,15 +120,36 @@ router.delete("/addresses/:id", customerAuth, async (req, res) => {
   ok(res, req.customer.addresses, {}, "Address deleted");
 });
 
+const ownOrder = (customer) => ({ $or: [{ customer: customer._id }, { phone: customer.phone }], payment_status: { $nin: ["pending", "failed", "expired"] } });
+
 // The customer's orders, including ones placed with their verified phone before logging in
 router.get("/orders", customerAuth, async (req, res) => {
   const { page, limit, skip } = paginate(req.query, 50);
-  const filter = { $or: [{ customer: req.customer._id }, { phone: req.customer.phone }] };
+  const filter = ownOrder(req.customer);
   const [rows, total] = await Promise.all([
-    Order.find(filter, "-customer").sort({ created_at: -1 }).skip(skip).limit(limit),
+    Order.find(filter, "-customer -payment.attempts -shipment.tracking.events").sort({ created_at: -1 }).skip(skip).limit(limit),
     Order.countDocuments(filter),
   ]);
   ok(res, rows, pageMeta(total, page, limit));
+});
+
+router.get("/orders/:number/tracking", customerAuth, trackLimit, async (req, res) => {
+  const order = await Order.findOne({ order_number: String(req.params.number), ...ownOrder(req.customer) });
+  if (!order) return fail(res, 404, "Order not found");
+  const { order: synced, error } = await shipping.syncTracking(order);
+  const s = synced.toObject().shipment;
+  const shipment = s?.awb
+    ? {
+        courier: s.courier,
+        awb: s.awb,
+        shipped_at: s.shipped_at,
+        delivered_at: s.delivered_at,
+        tracking: s.tracking?.checked_at
+          ? { ...s.tracking, events: (s.tracking.events || []).map(({ image_id, ...e }) => e) }
+          : null,
+      }
+    : null;
+  ok(res, { status: synced.status, shipment }, error ? { tracking_error: error } : {});
 });
 
 router.post("/logout", (req, res) => {

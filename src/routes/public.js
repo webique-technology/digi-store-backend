@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const router = require("express").Router();
 const Banner = require("../models/Banner");
 const Category = require("../models/Category");
@@ -7,6 +8,10 @@ const Order = require("../models/Order");
 const Message = require("../models/Message");
 const Subscriber = require("../models/Subscriber");
 const { optionalCustomer } = require("../middleware/auth");
+const rateLimit = require("../middleware/rateLimit");
+const phonepe = require("../utils/phonepe");
+const payments = require("../services/payments");
+const sms = require("../services/sms");
 const { getAnnouncement } = require("../utils/settings");
 const { ok, fail, paginate, pageMeta, escapeRegex } = require("../utils/respond");
 const { round, unitPrice, effectivePrice, shippingFor, applyCoupon } = require("../utils/pricing");
@@ -147,7 +152,57 @@ router.post("/coupons/validate", async (req, res) => {
   ok(res, { code: coupon.code, discount: result.discount, label: result.label });
 });
 
-router.post("/orders", optionalCustomer, async (req, res) => {
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{16,64}$/;
+const PAYMENT_METHODS = ["phonepe"];
+const orderLimiter = rateLimit({ name: "orders", windowMs: 10 * 60 * 1000, max: 30 });
+
+const newOrderNumber = () => "DA" + Date.now().toString(36).toUpperCase() + crypto.randomBytes(3).toString("hex").toUpperCase();
+
+// Same key + different cart/address/method = a client bug or tampering, not a retry
+const requestHash = (b, phone, qtyById, method) =>
+  crypto
+    .createHash("sha256")
+    .update(
+      JSON.stringify({
+        items: Object.entries(qtyById).sort(([a], [b]) => a.localeCompare(b)),
+        coupon: String(b.coupon_code || "").toUpperCase().trim(),
+        method,
+        phone,
+        name: String(b.customer_name).trim(),
+        email: String(b.email || ""),
+        address: String(b.address).trim(),
+        city: String(b.city).trim(),
+        state: String(b.state).trim(),
+        pincode: String(b.pincode),
+      })
+    )
+    .digest("hex");
+
+const orderResponse = async (res, order) => {
+  const data = {
+    order_number: order.order_number,
+    subtotal: order.subtotal,
+    discount: order.discount,
+    coupon_code: order.coupon_code,
+    shipping: order.shipping,
+    total: order.total,
+    payment_method: order.payment_method,
+    payment_status: order.payment_status,
+  };
+  if (order.payment_method !== "phonepe") return ok(res, data);
+
+  data.access_token = payments.accessToken(order.order_number, order.access_nonce);
+  if (order.payment_status !== "pending") return ok(res, data);
+
+  const r = await payments.ensurePayPage(order._id);
+  data.payment_status = r.order?.payment_status || data.payment_status;
+  if (r.redirectUrl) return ok(res, { ...data, redirect_url: r.redirectUrl });
+  if (r.busy) return fail(res, 409, "Your payment is being set up. Please wait a moment.", { ...data, retry: true });
+  if (r.error) return fail(res, 502, r.error, data);
+  ok(res, data);
+};
+
+router.post("/orders", orderLimiter, optionalCustomer, async (req, res) => {
   const b = req.body;
   const errors = {};
   for (const f of ["customer_name", "address", "city", "state"]) if (!String(b[f] || "").trim()) errors[f] = "Required";
@@ -155,14 +210,38 @@ router.post("/orders", optionalCustomer, async (req, res) => {
   if (phone.length !== 10) errors.phone = "Enter a valid 10-digit mobile number";
   if (!/^\d{6}$/.test(String(b.pincode || ""))) errors.pincode = "Enter a valid 6-digit pincode";
   if (!Array.isArray(b.items) || !b.items.length) errors.items = "Your cart is empty";
+  const method = b.payment_method || "phonepe";
+  if (!PAYMENT_METHODS.includes(method)) errors.payment_method = "This payment method is not available";
   if (Object.keys(errors).length) return fail(res, 422, "Please check the form", errors);
+  if (method === "phonepe" && !phonepe.enabled) return fail(res, 503, "Online payment is not available right now");
+
+  const key = req.get("idempotency-key");
+  if (method === "phonepe" && !key) return fail(res, 422, "Missing Idempotency-Key header");
+  if (key && !IDEMPOTENCY_KEY.test(key)) return fail(res, 422, "Invalid Idempotency-Key header");
+
+  // Tell the client exactly which cart lines are gone so it can drop them
+  const unavailable = (ids) => fail(res, 422, "Some items in your cart are no longer available", { items: "Some items are no longer available", unavailable: ids });
 
   const qtyById = {};
+  const badIds = b.items.map((it) => String(it?.id)).filter((id) => !/^[a-f0-9]{24}$/i.test(id));
+  if (badIds.length) return unavailable([...new Set(badIds)]);
   for (const it of b.items) qtyById[it.id] = (qtyById[it.id] || 0) + Math.max(1, parseInt(it.qty) || 1);
+  const hash = requestHash(b, phone, qtyById, method);
+
+  const replay = async () => {
+    const existing = await Order.findOne({ idempotency_key: key }).select("+request_hash +access_nonce");
+    if (!existing) return false;
+    if (existing.request_hash !== hash) fail(res, 409, "This checkout was already submitted with different details. Please reload the page.");
+    else await orderResponse(res, existing);
+    return true;
+  };
+  if (key && (await replay())) return;
 
   const products = await Product.find({ _id: { $in: Object.keys(qtyById) }, status: 1 });
-  if (products.length !== Object.keys(qtyById).length)
-    return fail(res, 422, "Some items are no longer available", { items: "Some items are no longer available" });
+  if (products.length !== Object.keys(qtyById).length) {
+    const found = new Set(products.map((p) => p.id));
+    return unavailable(Object.keys(qtyById).filter((id) => !found.has(id)));
+  }
 
   const items = [];
   for (const p of products) {
@@ -185,6 +264,7 @@ router.post("/orders", optionalCustomer, async (req, res) => {
   }
   const shipping = shippingFor(subtotal);
   const total = round(subtotal - discount + shipping);
+  if (method === "phonepe" && payments.toPaise(total) < 100) return fail(res, 422, "Online payment needs an order total of at least ₹1");
 
   // Reserve stock; undo already-reserved lines if one fails (someone else bought it first)
   const reserved = [];
@@ -198,26 +278,41 @@ router.post("/orders", optionalCustomer, async (req, res) => {
   }
   if (coupon) await Coupon.updateOne({ _id: coupon._id }, { $inc: { used_count: 1 } });
 
-  const order = await Order.create({
-    order_number: "DA" + Date.now().toString(36).toUpperCase(),
-    customer: req.customer?._id || null,
-    customer_name: b.customer_name.trim(),
-    phone,
-    email: b.email || "",
-    address: b.address.trim(),
-    city: b.city.trim(),
-    state: b.state.trim(),
-    pincode: b.pincode,
-    notes: b.notes || "",
-    items,
-    subtotal,
-    discount,
-    coupon_code: coupon ? coupon.code : null,
-    shipping,
-    total,
-  });
+  let order;
+  try {
+    order = await Order.create({
+      order_number: newOrderNumber(),
+      customer: req.customer?._id || null,
+      customer_name: b.customer_name.trim(),
+      phone,
+      email: b.email || "",
+      address: b.address.trim(),
+      city: b.city.trim(),
+      state: b.state.trim(),
+      pincode: b.pincode,
+      notes: b.notes || "",
+      items,
+      subtotal,
+      discount,
+      coupon_code: coupon ? coupon.code : null,
+      shipping,
+      total,
+      payment_method: method,
+      payment_status: method === "phonepe" ? "pending" : "unpaid",
+      ...(key ? { idempotency_key: key, request_hash: hash } : {}),
+      ...(method === "phonepe" ? { access_nonce: crypto.randomBytes(16).toString("hex") } : {}),
+    });
+  } catch (err) {
+    // A concurrent duplicate submit won the race: give back what this one reserved and answer like it
+    if (err.code === 11000 && key && err.keyPattern?.idempotency_key) {
+      await payments.releaseStock({ items, coupon_code: coupon?.code });
+      if (await replay()) return;
+    }
+    throw err;
+  }
 
-  ok(res, { order_number: order.order_number, subtotal, discount, coupon_code: order.coupon_code, shipping, total });
+  if (method === "cod") sms.notifyOrder(order._id, "placed");
+  await orderResponse(res, method === "phonepe" ? await Order.findById(order._id).select("+access_nonce") : order);
 });
 
 router.post("/contact", async (req, res) => {

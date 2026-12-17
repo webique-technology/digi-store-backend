@@ -52,13 +52,17 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(["/api/admin", "/api/auth"], (req, res, next) => {
+app.use(["/api/admin", "/api/auth", "/api/payments"], (req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
 });
 
-app.use(express.json({ limit: "200kb" }));
-app.use(express.urlencoded({ extended: true, limit: "200kb" }));
+// The PhonePe webhook signature covers the exact bytes received, so keep them for that route
+const keepRawWebhook = (req, res, buf) => {
+  if (req.originalUrl.startsWith("/api/payments/phonepe/webhook")) req.rawBody = Buffer.from(buf);
+};
+app.use(express.json({ limit: "200kb", verify: keepRawWebhook }));
+app.use(express.urlencoded({ extended: true, limit: "200kb", verify: keepRawWebhook }));
 app.use(cookieParser());
 app.use((req, res, next) => {
   req.body ??= {};
@@ -71,6 +75,7 @@ else app.use("/uploads", express.static(path.join(__dirname, "..", "uploads")));
 
 app.use("/api", require("./routes/public"));
 app.use("/api/auth", require("./routes/customer"));
+app.use("/api/payments", require("./routes/payments"));
 app.use("/api/blogs", require("./routes/blogs"));
 app.use("/api/videos", require("./routes/publicVideos"));
 app.use("/api/bulk-enquiries", require("./routes/publicBulkEnquiries"));
@@ -100,4 +105,8 @@ app.use((err, req, res, next) => {
 });
 
 const port = process.env.PORT || 8000;
-connectDB().then(() => app.listen(port, () => logger.info(`API running on http://localhost:${port}`)));
+connectDB().then(() => {
+  app.listen(port, () => logger.info(`API running on http://localhost:${port}`));
+  require("./services/payments").startReconciler();
+  require("./services/shipping").startTracker();
+});

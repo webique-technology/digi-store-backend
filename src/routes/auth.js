@@ -1,6 +1,6 @@
 const router = require("express").Router();
 const auth = require("../middleware/auth");
-const { otpAvailable, sendOtp, verifyOtp } = require("../utils/otp");
+const { otpAvailable, sendOtp, verifyOtp, sendThrottle } = require("../utils/otp");
 const bcrypt = require("bcryptjs");
 const rateLimit = require("../middleware/rateLimit");
 const { normalizePhone, startSession, endSession, csrfFor } = require("../utils/session");
@@ -30,7 +30,7 @@ const loginLimit = [
   rateLimit({ name: "admin-login", windowMs: 15 * MIN, max: 5, key: loginId }),
   rateLimit({ name: "admin-login-account", windowMs: 15 * MIN, max: 20, key: loginId, perIp: false }),
 ];
-const otpSendLimit = rateLimit({ name: "admin-otp-send", windowMs: 15 * MIN, max: 3, key: byPhone, perIp: false });
+const otpSendLimit = [rateLimit({ name: "admin-otp-send-ip", windowMs: 60 * MIN, max: 15 }), sendThrottle("admin")];
 const otpVerifyLimit = rateLimit({ name: "admin-otp-verify", windowMs: 15 * MIN, max: 5, key: byPhone, perIp: false });
 
 router.post("/login", loginLimit, async (req, res) => {
@@ -51,7 +51,7 @@ router.post("/otp/send", otpSendLimit, async (req, res) => {
   // Checked before the lookup so the response doesn't reveal which numbers belong to admins
   if (!otpAvailable()) return fail(res, 503, "OTP login is not available");
   if (await Admin.exists({ phone })) await sendOtp(phone);
-  ok(res, null, {}, "If this number belongs to an admin, an OTP has been sent");
+  ok(res, res.locals.otpResend, {}, "If this number belongs to an admin, an OTP has been sent");
 });
 
 router.post("/otp/verify", otpVerifyLimit, async (req, res) => {
