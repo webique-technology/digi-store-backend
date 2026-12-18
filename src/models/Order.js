@@ -18,6 +18,25 @@ itemSchema.virtual("image_variants").get(function () {
   return variantsOf(this.image_path);
 });
 
+const attemptSchema = new mongoose.Schema(
+  {
+    merchant_order_id: { type: String, required: true },
+    phonepe_order_id: { type: String, default: null },
+    redirect_url: { type: String, default: null },
+    expire_at: { type: Date, default: null },
+    // CREATING until PhonePe answers; then PENDING | COMPLETED | FAILED, or NOT_CREATED if PhonePe never got it
+    state: { type: String, default: "CREATING" },
+    created_at: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
+// "kind" rather than "type": mongoose reads a "type" key as the schema type
+const trackEventSchema = new mongoose.Schema(
+  { kind: String, date: String, time: String, description: String, receiver: String, image_id: String },
+  { _id: false }
+);
+
 const orderSchema = new mongoose.Schema(
   {
     order_number: { type: String, required: true, unique: true },
@@ -41,9 +60,82 @@ const orderSchema = new mongoose.Schema(
       enum: ["new", "confirmed", "shipped", "delivered", "cancelled"],
       default: "new",
     },
+    payment_method: { type: String, enum: ["cod", "phonepe"], default: "cod" },
+    // unpaid: COD. review: PhonePe reported a payment that does not match the order and needs a human
+    payment_status: { type: String, enum: ["unpaid", "pending", "paid", "failed", "expired", "review"], default: "unpaid" },
+    payment: {
+      attempts: { type: [attemptSchema], default: undefined },
+      transaction_id: String,
+      merchant_order_id: String,
+      mode: String,
+      amount_paise: Number,
+      paid_at: Date,
+      error_code: String,
+      last_synced_at: Date,
+      next_sync_at: Date,
+    },
+    shipment: {
+      courier: String,
+      awb: String,
+      shipped_at: Date,
+      delivered_at: Date,
+      // Last courier answer, refreshed by services/shipping.js
+      tracking: {
+        found: Boolean,
+        message: String,
+        status: String,
+        from: String,
+        to: String,
+        consignee: String,
+        booked_on: String,
+        delivered: Boolean,
+        returned: Boolean,
+        events: { type: [trackEventSchema], default: undefined },
+        last_location: { branch: String, address: String, contact: String },
+        checked_at: Date,
+      },
+    },
+    // Latest payment or refund change and what caused it (webhook, polling, status_page, checkout, admin)
+    payment_last_update: {
+      source: String,
+      event: String,
+      state: String,
+      at: Date,
+      event_id: { type: mongoose.Schema.Types.ObjectId, ref: "PaymentEvent" },
+    },
+    // Full refund of a cancelled PhonePe order. INITIATING: sent (or about to be) but PhonePe has not answered yet
+    refund: {
+      merchant_refund_id: String,
+      refund_id: String,
+      amount_paise: Number,
+      state: { type: String, enum: ["INITIATING", "PENDING", "COMPLETED", "FAILED"] },
+      error_code: String,
+      attempts: Number,
+      requested_by: String,
+      requested_at: Date,
+      completed_at: Date,
+      last_synced_at: Date,
+    },
+    // When each customer SMS was sent, so an event never texts twice (services/sms.js)
+    sms: {
+      placed: Date,
+      shipped: Date,
+      delivered: Date,
+      refund_initiated: Date,
+      refund_completed: Date,
+    },
+    idempotency_key: { type: String, select: false },
+    request_hash: { type: String, select: false },
+    access_nonce: { type: String, select: false },
   },
   { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } }
 );
+
+orderSchema.index({ idempotency_key: 1 }, { unique: true, partialFilterExpression: { idempotency_key: { $type: "string" } } });
+orderSchema.index({ "payment.attempts.merchant_order_id": 1 }, { sparse: true });
+orderSchema.index({ payment_status: 1, "payment.next_sync_at": 1 });
+orderSchema.index({ "refund.state": 1 }, { sparse: true });
+orderSchema.index({ status: 1, "shipment.tracking.checked_at": 1 }, { partialFilterExpression: { "shipment.awb": { $type: "string" } } });
 
 orderSchema.virtual("items_count").get(function () {
   return (this.items || []).reduce((n, i) => n + i.qty, 0);

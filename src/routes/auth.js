@@ -1,6 +1,6 @@
 const router = require("express").Router();
 const auth = require("../middleware/auth");
-const { otpAvailable, sendOtp, verifyOtp } = require("../utils/otp");
+const { otpAvailable, sendOtp, verifyOtp, sendThrottle } = require("../utils/otp");
 const bcrypt = require("bcryptjs");
 const rateLimit = require("../middleware/rateLimit");
 const { normalizePhone, startSession, endSession, csrfFor } = require("../utils/session");
@@ -11,6 +11,7 @@ const Product = require("../models/Product");
 const Banner = require("../models/Banner");
 const Subscriber = require("../models/Subscriber");
 const { ok, fail } = require("../utils/respond");
+const { recordAuth } = require("../middleware/adminAudit");
 
 const publicAdmin = (a) => ({ id: a.id, name: a.name, email: a.email, phone: a.phone, role: a.role });
 
@@ -30,7 +31,7 @@ const loginLimit = [
   rateLimit({ name: "admin-login", windowMs: 15 * MIN, max: 5, key: loginId }),
   rateLimit({ name: "admin-login-account", windowMs: 15 * MIN, max: 20, key: loginId, perIp: false }),
 ];
-const otpSendLimit = rateLimit({ name: "admin-otp-send", windowMs: 15 * MIN, max: 3, key: byPhone, perIp: false });
+const otpSendLimit = [rateLimit({ name: "admin-otp-send-ip", windowMs: 60 * MIN, max: 15 }), sendThrottle("admin")];
 const otpVerifyLimit = rateLimit({ name: "admin-otp-verify", windowMs: 15 * MIN, max: 5, key: byPhone, perIp: false });
 
 router.post("/login", loginLimit, async (req, res) => {
@@ -41,7 +42,11 @@ router.post("/login", loginLimit, async (req, res) => {
   const query = email ? { email: String(email).toLowerCase().trim() } : { phone: normalizePhone(phone) };
   const admin = await Admin.findOne(query).select("+password");
   const valid = admin ? await admin.checkPassword(password) : await bcrypt.compare(password, DUMMY_HASH);
-  if (!admin || !valid) return fail(res, 401, "Invalid login details");
+  if (!admin || !valid) {
+    recordAuth(req, "Failed sign-in", { admin, success: false, note: `Password · ${email ? "email" : "phone"} ${loginId(req) || "-"}` });
+    return fail(res, 401, "Invalid login details");
+  }
+  recordAuth(req, "Signed in", { admin, note: "Password" });
   loggedIn(res, admin);
 });
 
@@ -51,20 +56,27 @@ router.post("/otp/send", otpSendLimit, async (req, res) => {
   // Checked before the lookup so the response doesn't reveal which numbers belong to admins
   if (!otpAvailable()) return fail(res, 503, "OTP login is not available");
   if (await Admin.exists({ phone })) await sendOtp(phone);
-  ok(res, null, {}, "If this number belongs to an admin, an OTP has been sent");
+  ok(res, res.locals.otpResend, {}, "If this number belongs to an admin, an OTP has been sent");
 });
 
 router.post("/otp/verify", otpVerifyLimit, async (req, res) => {
   const phone = normalizePhone(req.body.phone);
   const admin = phone.length === 10 && (await Admin.findOne({ phone }));
-  if (!admin || !(await verifyOtp(phone, req.body.otp))) return fail(res, 401, "Invalid mobile number or OTP");
+  if (!admin || !(await verifyOtp(phone, req.body.otp))) {
+    recordAuth(req, "Failed sign-in", { admin: admin || null, success: false, note: `OTP · phone ${phone || "-"}` });
+    return fail(res, 401, "Invalid mobile number or OTP");
+  }
+  recordAuth(req, "Signed in", { admin, note: "OTP" });
   loggedIn(res, admin);
 });
 
 // Clears the cookie even with a stale CSRF token; bumping token_version revokes the admin's other sessions
 router.post("/logout", auth.optionalAdmin, async (req, res) => {
   endSession(res, "admin");
-  if (req.admin) await Admin.updateOne({ _id: req.admin._id }, { $inc: { token_version: 1 } });
+  if (req.admin) {
+    await Admin.updateOne({ _id: req.admin._id }, { $inc: { token_version: 1 } });
+    recordAuth(req, "Signed out", { admin: req.admin });
+  }
   ok(res);
 });
 
@@ -79,8 +91,10 @@ router.post("/password", auth, rateLimit({ name: "admin-password", windowMs: 15 
     return fail(res, 422, "Validation failed", { new_password: "Use 10 to 128 characters" });
 
   const admin = await Admin.findById(req.admin.id).select("+password");
-  if (!(await admin.checkPassword(current_password || "")))
+  if (!(await admin.checkPassword(current_password || ""))) {
+    recordAuth(req, "Password change failed", { admin, success: false, note: "Wrong current password" });
     return fail(res, 422, "Validation failed", { current_password: "Current password is wrong" });
+  }
   if (await admin.checkPassword(new_password))
     return fail(res, 422, "Validation failed", { new_password: "Choose a password different from your current one" });
 
@@ -89,6 +103,7 @@ router.post("/password", auth, rateLimit({ name: "admin-password", windowMs: 15 
   await admin.save();
   // Other sessions are now revoked; keep this one signed in with a fresh token
   const token = startSession(res, "admin", admin);
+  recordAuth(req, "Changed password", { admin, note: "Other sessions signed out" });
   ok(res, { csrf_token: csrfFor(token) }, {}, "Password updated");
 });
 

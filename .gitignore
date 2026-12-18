@@ -6,3 +6,4 @@ backups/
 reports/
 .wrangler
 .dev.vars
+.env.*
