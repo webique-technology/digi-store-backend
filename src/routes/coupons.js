@@ -28,13 +28,13 @@ router.post("/", async (req, res) => {
 });
 
 router.put("/:id", async (req, res) => {
-  const coupon = await Coupon.findByIdAndUpdate(req.params.id, readFields(req.body), { new: true, runValidators: true });
+  const coupon = await Coupon.findByIdAndUpdate(req.params.id, readFields(req.body), { returnDocument: "after", runValidators: true });
   if (!coupon) return fail(res, 404, "Coupon not found");
   ok(res, coupon, {}, "Coupon updated");
 });
 
 router.patch("/:id", async (req, res) => {
-  const coupon = await Coupon.findByIdAndUpdate(req.params.id, { status: Number(req.body.status) }, { new: true });
+  const coupon = await Coupon.findByIdAndUpdate(req.params.id, { status: Number(req.body.status) }, { returnDocument: "after" });
   if (!coupon) return fail(res, 404, "Coupon not found");
   ok(res, coupon);
 });

@@ -144,7 +144,7 @@ router.put("/:id", blogUpload, update);
 router.post("/:id", blogUpload, update);
 
 router.patch("/:id", async (req, res) => {
-  const blog = await Blog.findByIdAndUpdate(req.params.id, { status: Number(req.body.status) }, { new: true });
+  const blog = await Blog.findByIdAndUpdate(req.params.id, { status: Number(req.body.status) }, { returnDocument: "after" });
   if (!blog) return fail(res, 404, "Blog not found");
   ok(res, blog);
 });

@@ -29,7 +29,7 @@ router.post("/otp/verify", otpVerifyLimit, async (req, res) => {
   if (phone.length !== 10) return invalidPhone(res);
   if (!(await verifyOtp(phone, req.body.otp))) return fail(res, 422, "Invalid OTP", { otp: "Invalid OTP" });
 
-  const customer = await Customer.findOneAndUpdate({ phone }, { $setOnInsert: { phone } }, { upsert: true, new: true });
+  const customer = await Customer.findOneAndUpdate({ phone }, { $setOnInsert: { phone } }, { upsert: true, returnDocument: "after" });
   startSession(res, "customer", customer);
   ok(res, { user: customer });
 });

@@ -189,7 +189,7 @@ router.patch("/:id", async (req, res) => {
   const update = {};
   if (req.body.status !== undefined) update.status = Number(req.body.status);
   if (req.body.is_bestseller !== undefined) update.is_bestseller = Number(req.body.is_bestseller);
-  const product = await Product.findByIdAndUpdate(req.params.id, update, { new: true });
+  const product = await Product.findByIdAndUpdate(req.params.id, update, { returnDocument: "after" });
   if (!product) return fail(res, 404, "Product not found");
   ok(res, product);
 });

@@ -10,7 +10,7 @@ router.get("/", async (req, res) => {
 });
 
 router.patch("/:id", async (req, res) => {
-  const message = await Message.findByIdAndUpdate(req.params.id, { is_read: Boolean(req.body.is_read) }, { new: true });
+  const message = await Message.findByIdAndUpdate(req.params.id, { is_read: Boolean(req.body.is_read) }, { returnDocument: "after" });
   if (!message) return fail(res, 404, "Message not found");
   ok(res, message);
 });
