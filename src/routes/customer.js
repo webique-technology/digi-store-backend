@@ -152,6 +152,46 @@ router.get("/orders/:number/tracking", customerAuth, trackLimit, async (req, res
   ok(res, { status: synced.status, shipment }, error ? { tracking_error: error } : {});
 });
 
+const OPEN_STATUSES = ["new", "confirmed", "shipped"];
+
+// Orders still in progress keep the account alive, so delivery updates and refunds have somewhere to go
+const openOrders = (customer) =>
+  Order.find({ ...ownOrder(customer), status: { $in: OPEN_STATUSES } }, "order_number status").sort({ created_at: -1 }).limit(5).lean();
+
+const blockIfOpen = async (req, res) => {
+  const open = await openOrders(req.customer);
+  if (!open.length) return false;
+  fail(res, 409, "You have orders that are still in progress. You can delete your account once they are delivered or cancelled.", {
+    open_orders: open.map((o) => ({ order_number: o.order_number, status: o.status })),
+  });
+  return true;
+};
+
+const ownPhone = (req, res, next) => {
+  req.body = { ...req.body, phone: req.customer.phone };
+  next();
+};
+
+router.get("/account/deletion", customerAuth, async (req, res) => {
+  const open = await openOrders(req.customer);
+  ok(res, { open_orders: open.map((o) => ({ order_number: o.order_number, status: o.status })) });
+});
+
+router.post("/account/deletion/otp", customerAuth, ownPhone, otpSendLimit, async (req, res) => {
+  if (await blockIfOpen(req, res)) return;
+  await sendOtp(req.customer.phone);
+  ok(res, res.locals.otpResend, {}, "OTP sent");
+});
+
+router.delete("/account", customerAuth, ownPhone, otpVerifyLimit, async (req, res) => {
+  if (await blockIfOpen(req, res)) return;
+  if (!(await verifyOtp(req.customer.phone, req.body.otp))) return fail(res, 422, "Invalid OTP", { otp: "Invalid OTP" });
+  // Past orders stay for invoices and returns; removing the customer ends every session for this account
+  await Customer.deleteOne({ _id: req.customer._id });
+  endSession(res, "customer");
+  ok(res, {}, {}, "Account deleted");
+});
+
 router.post("/logout", (req, res) => {
   endSession(res, "customer");
   ok(res);
