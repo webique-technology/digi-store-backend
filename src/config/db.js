@@ -16,7 +16,7 @@ mongoose.set("toJSON", {
 
 module.exports = async function connectDB() {
   try {
-    logger.info("Connecting to MongoDB…");
+    logger.info("Connecting to MongoDB...");
     // Fail fast instead of the driver's 30s default: hosts like Hostinger require listen() within ~3s,
     // so a blocked Atlas IP should surface as a clear connection error, not a startup timeout
     await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 2500 });

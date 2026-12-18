@@ -5,6 +5,7 @@ const Product = require("../models/Product");
 const Coupon = require("../models/Coupon");
 const { ok, fail, paginate, pageMeta, escapeRegex } = require("../utils/respond");
 const payments = require("../services/payments");
+const PaymentEvent = require("../models/PaymentEvent");
 const shipping = require("../services/shipping");
 const sms = require("../services/sms");
 const stcs = require("../utils/stcs");
@@ -38,7 +39,7 @@ router.get("/", async (req, res) => {
 router.get("/:id", async (req, res) => {
   let order = await Order.findById(req.params.id);
   if (!order) return fail(res, 404, "Order not found");
-  if (["INITIATING", "PENDING"].includes(order.refund?.state)) order = await payments.syncRefund(order._id);
+  if (["INITIATING", "PENDING"].includes(order.refund?.state)) order = await payments.syncRefund(order._id, { source: "admin" });
   ok(res, order);
 });
 
@@ -50,8 +51,16 @@ router.post("/:id/cancel-refund", async (req, res) => {
   ok(res, order, {}, message);
 });
 
+// Audit trail for one order: our payment/refund events and the webhooks PhonePe sent, oldest first
+router.get("/:id/payment-events", async (req, res) => {
+  const order = await Order.findById(req.params.id).select("_id");
+  if (!order) return fail(res, 404, "Order not found");
+  const events = await PaymentEvent.find({ order: order._id }).sort({ created_at: 1 }).limit(500);
+  ok(res, events);
+});
+
 router.post("/:id/refund/retry", async (req, res) => {
-  const order = await payments.retryRefund(req.params.id);
+  const order = await payments.retryRefund(req.params.id, req.admin.email || req.admin.phone || String(req.admin._id));
   ok(res, order, {}, order.refund?.state === "FAILED" ? "PhonePe rejected the refund again" : "Refund updated");
 });
 

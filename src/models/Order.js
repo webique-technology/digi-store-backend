@@ -95,6 +95,14 @@ const orderSchema = new mongoose.Schema(
         checked_at: Date,
       },
     },
+    // Latest payment or refund change and what caused it (webhook, polling, status_page, checkout, admin)
+    payment_last_update: {
+      source: String,
+      event: String,
+      state: String,
+      at: Date,
+      event_id: { type: mongoose.Schema.Types.ObjectId, ref: "PaymentEvent" },
+    },
     // Full refund of a cancelled PhonePe order. INITIATING: sent (or about to be) but PhonePe has not answered yet
     refund: {
       merchant_refund_id: String,

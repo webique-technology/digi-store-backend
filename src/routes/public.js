@@ -7,7 +7,7 @@ const Coupon = require("../models/Coupon");
 const Order = require("../models/Order");
 const Message = require("../models/Message");
 const Subscriber = require("../models/Subscriber");
-const { optionalCustomer } = require("../middleware/auth");
+const { customerAuth } = require("../middleware/auth");
 const rateLimit = require("../middleware/rateLimit");
 const phonepe = require("../utils/phonepe");
 const payments = require("../services/payments");
@@ -144,6 +144,29 @@ router.get("/products/:slug/related", async (req, res) => {
   ok(res, related);
 });
 
+router.get("/coupons", async (req, res) => {
+  const now = new Date();
+  const list = await Coupon.find({
+    status: 1,
+    $or: [{ expires_at: null }, { expires_at: { $gt: now } }],
+    $expr: { $or: [{ $not: ["$usage_limit"] }, { $lt: ["$used_count", "$usage_limit"] }] },
+  })
+    .sort({ min_order: 1 })
+    .limit(10)
+    .lean();
+  ok(
+    res,
+    list.map((c) => ({
+      code: c.code,
+      type: c.type,
+      value: c.value,
+      min_order: c.min_order || 0,
+      max_discount: c.max_discount || null,
+      expires_at: c.expires_at || null,
+    }))
+  );
+});
+
 router.post("/coupons/validate", async (req, res) => {
   const { code, subtotal } = req.body;
   const coupon = code ? await Coupon.findOne({ code: String(code).toUpperCase().trim() }) : null;
@@ -202,7 +225,7 @@ const orderResponse = async (res, order) => {
   ok(res, data);
 };
 
-router.post("/orders", orderLimiter, optionalCustomer, async (req, res) => {
+router.post("/orders", orderLimiter, customerAuth, async (req, res) => {
   const b = req.body;
   const errors = {};
   for (const f of ["customer_name", "address", "city", "state"]) if (!String(b[f] || "").trim()) errors[f] = "Required";
@@ -282,7 +305,7 @@ router.post("/orders", orderLimiter, optionalCustomer, async (req, res) => {
   try {
     order = await Order.create({
       order_number: newOrderNumber(),
-      customer: req.customer?._id || null,
+      customer: req.customer._id,
       customer_name: b.customer_name.trim(),
       phone,
       email: b.email || "",

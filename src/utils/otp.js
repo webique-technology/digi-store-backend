@@ -1,5 +1,7 @@
-// SMS OTP via 2Factor.in. Without TWOFACTOR_API_KEY, falls back to DEV_OTP outside production.
+// SMS OTP via 2Factor.in. NODE_ENV=development never contacts 2Factor: codes are printed to the console.
+// Elsewhere without TWOFACTOR_API_KEY it falls back to DEV_OTP outside production.
 
+const crypto = require("crypto");
 const logger = require("../config/logger");
 
 const API = "https://2factor.in/API/V1";
@@ -11,7 +13,11 @@ const template = process.env.TWOFACTOR_OTP_TEMPLATE || "";
 // The static dev OTP must never work on a production server
 const devOtp = () => (process.env.NODE_ENV === "production" ? "" : process.env.DEV_OTP || "");
 
-const otpAvailable = () => Boolean(apiKey || devOtp());
+const consoleMode = process.env.NODE_ENV === "development";
+const CONSOLE_OTP_TTL_MS = 10 * 60 * 1000;
+const consoleCodes = new Map();
+
+const otpAvailable = () => Boolean(consoleMode || apiKey || devOtp());
 
 const envNum = (name, fallback) => (Number(process.env[name]) > 0 ? Number(process.env[name]) : fallback);
 const COOLDOWN_SEC = envNum("OTP_RESEND_COOLDOWN_SEC", 30);
@@ -75,6 +81,12 @@ const call = async (endpoint, path) => {
 
 async function sendOtp(phone) {
   if (!otpAvailable()) throw httpError(503, "OTP login is not available");
+  if (consoleMode) {
+    const code = String(crypto.randomInt(100000, 1000000));
+    consoleCodes.set(phone, { code, expires: Date.now() + CONSOLE_OTP_TTL_MS });
+    console.log(`[otp] ${phone}: ${code}  (development: not sent)`);
+    return true;
+  }
   if (!apiKey) {
     logger.debug(`[otp] dev OTP issued for ${phone}`);
     return true;
@@ -91,6 +103,12 @@ async function sendOtp(phone) {
 async function verifyOtp(phone, code) {
   const otp = String(code ?? "").trim();
   if (!/^\d{4,6}$/.test(otp)) return false;
+  if (consoleMode) {
+    const entry = consoleCodes.get(phone);
+    if (!entry || entry.expires < Date.now() || entry.code !== otp) return false;
+    consoleCodes.delete(phone);
+    return true;
+  }
   if (!apiKey) return Boolean(devOtp()) && otp === devOtp();
 
   const r = await call("verify", `VERIFY3/${encodeURIComponent(phone)}/${otp}`);

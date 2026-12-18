@@ -10,6 +10,8 @@ const TIMEOUT_MS = 10000;
 const apiKey = process.env.TWOFACTOR_API_KEY || "";
 const sender = process.env.TWOFACTOR_SENDER_ID || "";
 const peid = process.env.TWOFACTOR_DLT_ENTITY_ID || "";
+// NODE_ENV=development prints messages to the console instead of sending them
+const consoleMode = process.env.NODE_ENV === "development";
 
 const EVENTS = {
   placed: "TWOFACTOR_SMS_ORDER_PLACED",
@@ -38,6 +40,10 @@ const render = (text, vars) => text.replace(/\{(\w+)\}/g, (m, k) => (k in vars ?
 
 async function sendSms(phone, msg, ctid) {
   const to = String(phone).replace(/\D/g, "").slice(-10);
+  if (consoleMode) {
+    console.log(`[sms] ${to}: ${msg}  (development: not sent)`);
+    return "console";
+  }
   const body = new URLSearchParams({ module: "TRANS_SMS", apikey: apiKey, to: `91${to}`, from: sender, msg });
   if (peid) body.set("peid", peid);
   if (ctid) body.set("ctid", ctid);
@@ -47,7 +53,7 @@ async function sendSms(phone, msg, ctid) {
   return json.Details;
 }
 
-const enabled = (event) => Boolean(apiKey && sender && process.env[EVENTS[event]]);
+const enabled = (event) => Boolean((consoleMode || (apiKey && sender)) && process.env[EVENTS[event]]);
 
 // Each event goes out at most once per order: the sms.<event> stamp is claimed before sending
 async function deliver(orderId, event) {
