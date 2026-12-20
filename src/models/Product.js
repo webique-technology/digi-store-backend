@@ -23,6 +23,7 @@ const productSchema = new mongoose.Schema(
     stock: { type: Number, default: 0, min: 0 },
     status: { type: Number, default: 1 },
     is_bestseller: { type: Number, default: 0 },
+    is_deal: { type: Number, default: 0 },
     description: { type: String, default: "" },
     meta_title: { type: String, default: "" },
     meta_description: { type: String, default: "" },

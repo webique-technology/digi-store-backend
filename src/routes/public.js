@@ -12,7 +12,7 @@ const rateLimit = require("../middleware/rateLimit");
 const phonepe = require("../utils/phonepe");
 const payments = require("../services/payments");
 const sms = require("../services/sms");
-const { getAnnouncement } = require("../utils/settings");
+const { getAnnouncement, getShipping } = require("../utils/settings");
 const { ok, fail, paginate, pageMeta, escapeRegex } = require("../utils/respond");
 const { round, unitPrice, effectivePrice, shippingFor, applyCoupon } = require("../utils/pricing");
 const { hiddenCategoryIds, productCounts } = require("../utils/categories");
@@ -68,7 +68,7 @@ router.get("/categories/tree", async (req, res) => {
 });
 
 router.get("/products", async (req, res) => {
-  const { category, min, max, q, sort, bestseller, in_stock } = req.query;
+  const { category, min, max, q, sort, bestseller, deal, in_stock } = req.query;
   const { page, limit, skip } = paginate(req.query);
 
   const hidden = await hiddenCategoryIds();
@@ -95,6 +95,7 @@ router.get("/products", async (req, res) => {
   }
   if (q) match.title = { $regex: escapeRegex(q), $options: "i" };
   if (bestseller === "1") match.is_bestseller = 1;
+  if (deal === "1") match.is_deal = 1;
   if (in_stock === "1") match.stock = { $gt: 0 };
 
   const priceMatch = {};
@@ -285,7 +286,7 @@ router.post("/orders", orderLimiter, customerAuth, async (req, res) => {
     if (result.error) return fail(res, 422, result.error, { coupon: result.error });
     discount = result.discount;
   }
-  const shipping = shippingFor(subtotal);
+  const shipping = shippingFor(subtotal, await getShipping());
   const total = round(subtotal - discount + shipping);
   if (method === "phonepe" && payments.toPaise(total) < 100) return fail(res, 422, "Online payment needs an order total of at least ₹1");
 
@@ -355,6 +356,10 @@ router.post("/contact", async (req, res) => {
 
   await Message.create({ name, phone, email, message });
   ok(res, null, {}, "Thanks! We will get back to you soon.");
+});
+
+router.get("/settings/shipping", async (req, res) => {
+  ok(res, await getShipping());
 });
 
 router.get("/settings/announcement", async (req, res) => {
