@@ -1,6 +1,7 @@
 const Order = require("../models/Order");
 const logger = require("../config/logger");
 const stcs = require("../utils/stcs");
+const shiprocket = require("../utils/shiprocket");
 const sms = require("./sms");
 
 const MIN = 60 * 1000;
@@ -11,7 +12,12 @@ const BACKGROUND_STALE_MS = 2 * 60 * MIN;
 const BACKGROUND_BATCH = 25;
 
 const errorText = (err) =>
-  err instanceof stcs.CourierError && !err.retryable ? err.message : "Courier tracking is unavailable right now. Try again in a few minutes.";
+  (err instanceof stcs.CourierError || err instanceof shiprocket.ShiprocketError) && !err.retryable
+    ? err.message
+    : "Courier tracking is unavailable right now. Try again in a few minutes.";
+
+// Shipments booked through Shiprocket are tracked there; hand-entered AWBs with Shree Tirupati
+const clientFor = (shipment) => (shipment?.provider === "shiprocket" ? shiprocket : stcs);
 
 // Fetches fresh tracking for the order's AWB and stores it; a shipped order the courier reports delivered becomes delivered.
 // Returns { order, error }: the order as stored afterwards, and a message when the courier could not be reached.
@@ -23,7 +29,7 @@ const syncTracking = async (order, { force = false } = {}) => {
 
   let tracking;
   try {
-    tracking = await stcs.track(awb);
+    tracking = await clientFor(order.shipment).track(awb);
   } catch (err) {
     logger.warn({ err, order: order.order_number }, "Courier tracking failed");
     return { order, error: errorText(err) };
@@ -31,7 +37,10 @@ const syncTracking = async (order, { force = false } = {}) => {
 
   const now = new Date();
   // Matching on the AWB skips the write if an admin changed it meanwhile
-  await Order.updateOne({ _id: order._id, "shipment.awb": awb }, { $set: { "shipment.tracking": { ...tracking, checked_at: now } } });
+  await Order.updateOne(
+    { _id: order._id, "shipment.awb": awb },
+    { $set: { "shipment.tracking": { ...tracking, checked_at: now }, ...(tracking.etd ? { "shipment.etd": tracking.etd } : {}) } }
+  );
   if (tracking.delivered) {
     const r = await Order.updateOne(
       { _id: order._id, "shipment.awb": awb, status: "shipped" },

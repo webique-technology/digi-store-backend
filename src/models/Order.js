@@ -33,7 +33,7 @@ const attemptSchema = new mongoose.Schema(
 
 // "kind" rather than "type": mongoose reads a "type" key as the schema type
 const trackEventSchema = new mongoose.Schema(
-  { kind: String, date: String, time: String, description: String, receiver: String, image_id: String },
+  { kind: String, date: String, time: String, description: String, location: String, receiver: String, image_id: String },
   { _id: false }
 );
 
@@ -75,8 +75,19 @@ const orderSchema = new mongoose.Schema(
       next_sync_at: Date,
     },
     shipment: {
+      // "shiprocket" for shipments booked through Shiprocket; empty for AWBs entered by hand (Shree Tirupati)
+      provider: String,
       courier: String,
+      courier_id: Number,
       awb: String,
+      // Shiprocket ids: kept even if AWB assignment fails, so a retry reuses the same Shiprocket order
+      sr_order_id: Number,
+      sr_shipment_id: Number,
+      sr_reference: String,
+      package: { weight: Number, length: Number, breadth: Number, height: Number },
+      etd: String,
+      pickup_scheduled_at: String,
+      pickup_requested_at: Date,
       shipped_at: Date,
       delivered_at: Date,
       // Last courier answer, refreshed by services/shipping.js
@@ -88,6 +99,7 @@ const orderSchema = new mongoose.Schema(
         to: String,
         consignee: String,
         booked_on: String,
+        etd: String,
         delivered: Boolean,
         returned: Boolean,
         events: { type: [trackEventSchema], default: undefined },
