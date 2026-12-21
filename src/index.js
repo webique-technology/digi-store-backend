@@ -77,6 +77,8 @@ app.use("/api", require("./routes/public"));
 app.use("/api/auth", require("./routes/customer"));
 app.use("/api/payments", require("./routes/payments"));
 app.use("/api/blogs", require("./routes/blogs"));
+app.use("/api/delivery", require("./routes/delivery"));
+app.use("/api/shipping", require("./routes/shippingWebhook"));
 app.use("/api/videos", require("./routes/publicVideos"));
 app.use("/api/bulk-enquiries", require("./routes/publicBulkEnquiries"));
 app.use("/api/admin", require("./middleware/adminAudit"));

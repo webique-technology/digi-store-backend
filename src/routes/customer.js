@@ -142,6 +142,7 @@ router.get("/orders/:number/tracking", customerAuth, trackLimit, async (req, res
     ? {
         courier: s.courier,
         awb: s.awb,
+        etd: s.etd || s.tracking?.etd || null,
         shipped_at: s.shipped_at,
         delivered_at: s.delivered_at,
         tracking: s.tracking?.checked_at
