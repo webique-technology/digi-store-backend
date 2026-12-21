@@ -13,10 +13,11 @@ const unitPrice = (price, qty) => round((price * (100 - bulkDiscount(qty))) / 10
 
 const effectivePrice = (p) => (p.sale_price != null && p.sale_price < p.price ? p.sale_price : p.price);
 
-const shippingFor = (subtotal) => {
-  const freeAbove = Number(process.env.SHIPPING_FREE_ABOVE) || 999;
-  const flat = Number(process.env.SHIPPING_FLAT) || 80;
-  return subtotal === 0 || subtotal >= freeAbove ? 0 : flat;
+// cfg comes from the "shipping" setting: free for all, flat for all, or flat until free_above
+const shippingFor = (subtotal, cfg) => {
+  if (subtotal === 0 || cfg.mode === "free") return 0;
+  if (cfg.mode === "free_above" && subtotal >= cfg.free_above) return 0;
+  return cfg.flat_rate;
 };
 
 // Returns { discount, label } or { error }

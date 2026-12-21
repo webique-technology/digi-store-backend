@@ -80,6 +80,7 @@ const readFields = (body) => {
       stock: num(body.stock),
       status: num(body.status, 1),
       is_bestseller: num(body.is_bestseller),
+      is_deal: num(body.is_deal),
       description: cleanHtml(body.description || ""),
       meta_title: body.meta_title || "",
       meta_description: body.meta_description || "",
@@ -189,6 +190,7 @@ router.patch("/:id", async (req, res) => {
   const update = {};
   if (req.body.status !== undefined) update.status = Number(req.body.status);
   if (req.body.is_bestseller !== undefined) update.is_bestseller = Number(req.body.is_bestseller);
+  if (req.body.is_deal !== undefined) update.is_deal = Number(req.body.is_deal);
   const product = await Product.findByIdAndUpdate(req.params.id, update, { returnDocument: "after" });
   if (!product) return fail(res, 404, "Product not found");
   ok(res, product);
