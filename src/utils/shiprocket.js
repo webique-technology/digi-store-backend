@@ -3,6 +3,7 @@
 // encrypted with SHIPROCKET_TOKEN_KEY, in the "shiprocket_token" setting so restarts don't log in again.
 const Setting = require("../models/Setting");
 const logger = require("../config/logger");
+const { outboundFetch } = require("./outbound");
 const secretBox = require("./secretBox");
 
 const BASE = "https://apiv2.shiprocket.in/v1/external";
@@ -35,12 +36,16 @@ const fresh = (t) => t && t.expiresAt - Date.now() > RENEW_BEFORE_MS;
 const login = async () => {
   let res;
   try {
-    res = await fetch(`${BASE}/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: process.env.SHIPROCKET_API_USER, password: process.env.SHIPROCKET_API_SECRET }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    res = await outboundFetch(
+      `${BASE}/auth/login`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: process.env.SHIPROCKET_API_USER, password: process.env.SHIPROCKET_API_SECRET }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+      { provider: "shiprocket", op: "login" }
+    );
   } catch (err) {
     throw new ShiprocketError("Couldn't reach Shiprocket. Try again in a moment.", { retryable: true });
   }
@@ -97,12 +102,16 @@ const request = async (method, path, { query, body } = {}, retried = false) => {
   const url = `${BASE}${path}${query ? `?${new URLSearchParams(query)}` : ""}`;
   let res;
   try {
-    res = await fetch(url, {
-      method,
-      headers: { Authorization: `Bearer ${await getToken()}`, ...(body ? { "Content-Type": "application/json" } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    res = await outboundFetch(
+      url,
+      {
+        method,
+        headers: { Authorization: `Bearer ${await getToken()}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+      { provider: "shiprocket" }
+    );
   } catch (err) {
     if (err instanceof ShiprocketError) throw err;
     throw new ShiprocketError("Couldn't reach Shiprocket. Try again in a moment.", { retryable: true });

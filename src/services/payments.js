@@ -4,7 +4,6 @@ const Product = require("../models/Product");
 const Coupon = require("../models/Coupon");
 const logger = require("../config/logger");
 const phonepe = require("../utils/phonepe");
-const sms = require("./sms");
 const audit = require("./paymentAudit");
 
 const EXPIRE_AFTER_S = 1200;
@@ -86,7 +85,6 @@ const markPaid = async (order, attemptId, status, source) => {
   if (fromPending) {
     logger.info({ order: order.order_number, attemptId, source }, "PhonePe payment completed");
     await paidEvent("payment.completed");
-    sms.notifyOrder(order._id, "placed");
     return fromPending;
   }
 
@@ -99,7 +97,6 @@ const markPaid = async (order, attemptId, status, source) => {
   if (revived) {
     await retakeStock(revived);
     await paidEvent("payment.completed_late", "Paid after the order had been released; order restored and stock taken again");
-    sms.notifyOrder(order._id, "placed");
     logger.warn({ order: order.order_number, attemptId }, "PhonePe payment completed after the order was released; order restored");
     return revived;
   }
@@ -309,7 +306,6 @@ const applyRefundState = async (orderId, refundId, r, source) => {
   if (!before) return null;
   const changed = before.refund.state !== state;
   // Only on the transition, so a repeated COMPLETED answer does not text the customer again
-  if (changed && state === "COMPLETED") sms.notifyOrder(orderId, "refund_completed");
   if (changed)
     await audit.record(
       {
@@ -433,7 +429,6 @@ const cancelAndRefund = async (orderId, requestedBy) => {
     },
     claimed
   );
-  sms.notifyOrder(claimed._id, "refund_initiated");
   return sendRefund(claimed._id, "admin");
 };
 

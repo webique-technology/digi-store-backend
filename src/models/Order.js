@@ -128,14 +128,6 @@ const orderSchema = new mongoose.Schema(
       completed_at: Date,
       last_synced_at: Date,
     },
-    // When each customer SMS was sent, so an event never texts twice (services/sms.js)
-    sms: {
-      placed: Date,
-      shipped: Date,
-      delivered: Date,
-      refund_initiated: Date,
-      refund_completed: Date,
-    },
     idempotency_key: { type: String, select: false },
     request_hash: { type: String, select: false },
     access_nonce: { type: String, select: false },

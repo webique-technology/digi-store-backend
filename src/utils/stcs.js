@@ -1,6 +1,8 @@
 // Shree Tirupati Courier Services (STCS) tracking client.
 // With STCS_UID/STCS_PWD set it uses the token API (JSON, delivery proof images);
 // otherwise it falls back to the open XML endpoint, which needs no login.
+const { outboundFetch } = require("./outbound");
+
 const BASE = (process.env.STCS_BASE_URL || "https://shreetirupaticourier.net").replace(/\/+$/, "");
 const uid = process.env.STCS_UID || "";
 const pwd = process.env.STCS_PWD || "";
@@ -21,7 +23,12 @@ class CourierError extends Error {
 const get = async (page, params) => {
   let res;
   try {
-    res = await fetch(`${BASE}/${page}?${new URLSearchParams(params)}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    // The token endpoint replies with the token itself, so its reply is not recorded
+    res = await outboundFetch(
+      `${BASE}/${page}?${new URLSearchParams(params)}`,
+      { signal: AbortSignal.timeout(TIMEOUT_MS) },
+      { provider: "stcs", op: page, response: page !== "STCS_Token.aspx" }
+    );
   } catch (err) {
     throw new CourierError(`Courier request failed: ${err.message}`, { retryable: true });
   }

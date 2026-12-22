@@ -8,7 +8,6 @@ const { ok, fail, paginate, pageMeta, escapeRegex } = require("../utils/respond"
 const payments = require("../services/payments");
 const PaymentEvent = require("../models/PaymentEvent");
 const shipping = require("../services/shipping");
-const sms = require("../services/sms");
 const stcs = require("../utils/stcs");
 const shiprocket = require("../utils/shiprocket");
 const logger = require("../config/logger");
@@ -93,7 +92,6 @@ router.patch("/:id", async (req, res) => {
 
   order.status = status;
   await order.save();
-  if (status === "delivered") sms.notifyOrder(order._id, "delivered");
   ok(res, order, {}, "Order updated");
 });
 
@@ -122,7 +120,6 @@ router.put("/:id/shipment", async (req, res) => {
   }
   if (["new", "confirmed"].includes(order.status)) order.status = "shipped";
   await order.save();
-  if (order.status === "shipped") sms.notifyOrder(order._id, "shipped");
 
   const { order: synced, error } = await shipping.syncTracking(order, { force: true });
   ok(res, synced, error ? { tracking_error: error } : {}, "AWB saved");
@@ -238,7 +235,6 @@ router.post("/:id/ship", async (req, res) => {
     order.shipment.package = pkg;
     if (["new", "confirmed"].includes(order.status)) order.status = "shipped";
     await order.save();
-    if (order.status === "shipped") sms.notifyOrder(order._id, "shipped");
 
     const { order: synced } = await shipping.syncTracking(order, { force: true });
     ok(res, synced, {}, `Shipment booked with ${order.shipment.courier}. AWB ${awb.awb}`);

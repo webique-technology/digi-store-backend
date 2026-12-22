@@ -1,14 +1,16 @@
 // SMS OTP via 2Factor.in. NODE_ENV=development never contacts 2Factor: codes are printed to the console.
-// Elsewhere without TWOFACTOR_API_KEY it falls back to DEV_OTP outside production.
+// Elsewhere without OTP_URL_KEY it falls back to DEV_OTP outside production.
 
 const crypto = require("crypto");
 const logger = require("../config/logger");
+const { outboundFetch } = require("./outbound");
+const { maskPhone } = require("./pii");
 
 const API = "https://2factor.in/API/V1";
 const TIMEOUT_MS = 10000;
 
-const apiKey = process.env.TWOFACTOR_API_KEY || "";
-const template = process.env.TWOFACTOR_OTP_TEMPLATE || "";
+const apiKey = process.env.OTP_URL_KEY || "";
+const TEMPLATE = "OTP1";
 
 // The static dev OTP must never work on a production server
 const devOtp = () => (process.env.NODE_ENV === "production" ? "" : process.env.DEV_OTP || "");
@@ -66,11 +68,15 @@ const sendThrottle = (scope) => (req, res, next) => {
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
-// The API key sits in the URL path, so only the endpoint name is ever logged
-const call = async (endpoint, path) => {
+// The API key (and the OTP when verifying) sit in the URL path; secrets keeps them out of logs and the audit
+const call = async (endpoint, path, secrets = []) => {
   let res;
   try {
-    res = await fetch(`${API}/${encodeURIComponent(apiKey)}/SMS/${path}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    res = await outboundFetch(
+      `${API}/${encodeURIComponent(apiKey)}/SMS/${path}`,
+      { signal: AbortSignal.timeout(TIMEOUT_MS) },
+      { provider: "2factor", op: endpoint, secrets: [apiKey, ...secrets] }
+    );
   } catch (err) {
     logger.error(`[otp] 2Factor ${endpoint} request failed: ${err.message}`);
     throw httpError(502, "Could not reach the OTP service. Please try again.");
@@ -84,14 +90,14 @@ async function sendOtp(phone) {
   if (consoleMode) {
     const code = String(crypto.randomInt(100000, 1000000));
     consoleCodes.set(phone, { code, expires: Date.now() + CONSOLE_OTP_TTL_MS });
-    console.log(`[otp] ${phone}: ${code}  (development: not sent)`);
+    console.log(`[otp] ${maskPhone(phone)}: ${code}  (development: not sent)`);
     return true;
   }
   if (!apiKey) {
-    logger.debug(`[otp] dev OTP issued for ${phone}`);
+    logger.debug(`[otp] dev OTP issued for ${maskPhone(phone)}`);
     return true;
   }
-  const path = `${encodeURIComponent(phone)}/AUTOGEN${template ? `/${encodeURIComponent(template)}` : ""}`;
+  const path = `${encodeURIComponent(phone)}/AUTOGEN/${TEMPLATE}`;
   const r = await call("send", path);
   if (r.status !== "Success") {
     logger.error(`[otp] 2Factor send failed (${r.httpStatus}): ${r.details}`);
@@ -111,7 +117,7 @@ async function verifyOtp(phone, code) {
   }
   if (!apiKey) return Boolean(devOtp()) && otp === devOtp();
 
-  const r = await call("verify", `VERIFY3/${encodeURIComponent(phone)}/${otp}`);
+  const r = await call("verify", `VERIFY3/${encodeURIComponent(phone)}/${otp}`, [otp]);
   if (r.status === "Success" && r.details === "OTP Matched") return true;
   if (/OTP Mismatch|OTP Expired|No Entry/i.test(r.details)) return false;
   logger.error(`[otp] 2Factor verify failed (${r.httpStatus}): ${r.details}`);

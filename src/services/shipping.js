@@ -2,7 +2,6 @@ const Order = require("../models/Order");
 const logger = require("../config/logger");
 const stcs = require("../utils/stcs");
 const shiprocket = require("../utils/shiprocket");
-const sms = require("./sms");
 
 const MIN = 60 * 1000;
 // Views reuse a courier answer for this long before asking again
@@ -46,10 +45,7 @@ const syncTracking = async (order, { force = false } = {}) => {
       { _id: order._id, "shipment.awb": awb, status: "shipped" },
       { $set: { status: "delivered", "shipment.delivered_at": now } }
     );
-    if (r.modifiedCount) {
-      logger.info({ order: order.order_number, awb }, "Courier reports delivered; order marked delivered");
-      sms.notifyOrder(order._id, "delivered");
-    }
+    if (r.modifiedCount) logger.info({ order: order.order_number, awb }, "Courier reports delivered; order marked delivered");
   }
   return { order: (await Order.findById(order._id)) || order };
 };

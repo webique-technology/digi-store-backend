@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const logger = require("../config/logger");
+const { outboundFetch } = require("./outbound");
 
 const HOSTS = {
   UAT: {
@@ -45,17 +46,21 @@ let tokenPromise = null;
 const fetchToken = async () => {
   let res;
   try {
-    res = await fetch(hosts.auth, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-      body: new URLSearchParams({
-        client_id: clientId,
-        client_version: clientVersion,
-        client_secret: clientSecret,
-        grant_type: "client_credentials",
-      }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    res = await outboundFetch(
+      hosts.auth,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+        body: new URLSearchParams({
+          client_id: clientId,
+          client_version: clientVersion,
+          client_secret: clientSecret,
+          grant_type: "client_credentials",
+        }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+      { provider: "phonepe", op: "auth" }
+    );
   } catch (err) {
     throw new PhonePeError(`PhonePe auth request failed: ${err.message}`, { retryable: true });
   }
@@ -81,12 +86,16 @@ const call = async (method, path, body, retried = false) => {
   const auth = await getToken();
   let res;
   try {
-    res = await fetch(`${hosts.pg}${path}`, {
-      method,
-      headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `O-Bearer ${auth}` },
-      body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    res = await outboundFetch(
+      `${hosts.pg}${path}`,
+      {
+        method,
+        headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `O-Bearer ${auth}` },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+      { provider: "phonepe" }
+    );
   } catch (err) {
     throw new PhonePeError(`PhonePe request failed: ${err.message}`, { retryable: true });
   }

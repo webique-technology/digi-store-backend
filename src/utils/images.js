@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const sharp = require("sharp");
+const { outboundFetch } = require("./outbound");
 
 const UPLOAD_ROOT = path.join(__dirname, "..", "..", "uploads");
 
@@ -12,15 +13,19 @@ const STORE_SECRET = process.env.IMAGE_STORE_SECRET || "";
 const REMOTE = Boolean(STORE_URL && STORE_SECRET);
 
 const storeRequest = async (method, relPath, body) => {
-  const res = await fetch(`${STORE_URL}/${relPath}`, {
-    method,
-    body,
-    headers: {
-      Authorization: `Bearer ${STORE_SECRET}`,
-      ...(body ? { "Content-Type": "image/webp", "Content-Length": String(body.length) } : {}),
+  const res = await outboundFetch(
+    `${STORE_URL}/${relPath}`,
+    {
+      method,
+      body,
+      headers: {
+        Authorization: `Bearer ${STORE_SECRET}`,
+        ...(body ? { "Content-Type": "image/webp", "Content-Length": String(body.length) } : {}),
+      },
+      signal: AbortSignal.timeout(30000),
     },
-    signal: AbortSignal.timeout(30000),
-  });
+    { provider: "image-store", op: method }
+  );
   if (!res.ok && !(method === "DELETE" && res.status === 404))
     throw new Error(`Image store ${method} ${relPath} failed with ${res.status}`);
 };
