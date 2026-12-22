@@ -89,13 +89,34 @@ const readFields = (body) => {
   };
 };
 
-// Tokens: "e<existingImageId>" for kept images, "n<index>" for files in images[]
-const buildImages = (existing, files, body) => {
+const VIDEO_LINK = /(youtube\.com|youtu\.be)\/|\.(mp4|webm|ogg|mov)(\?.*)?$/i;
+
+// Image or video URLs added by link instead of upload; invalid entries are reported, not dropped silently
+const readMediaLinks = (body) => {
+  const links = [];
+  const bad = [];
+  parseJSON(body.media_links, []).forEach((l) => {
+    const raw = String(l?.url || "").trim();
+    let url;
+    try {
+      url = new URL(raw);
+    } catch {
+      return bad.push(raw);
+    }
+    if (!/^https?:$/.test(url.protocol) || raw.length > 1000) return bad.push(raw);
+    links.push({ image_path: url.href, type: l?.type === "video" || VIDEO_LINK.test(url.href) ? "video" : "image" });
+  });
+  return { links, bad };
+};
+
+// Tokens: "e<existingImageId>" for kept images, "n<index>" for files in images[], "l<index>" for media_links
+const buildImages = (existing, files, body, links = []) => {
   const deleted = parseJSON(body.delete_images, []).map(String);
   const kept = existing.filter((img) => !deleted.includes(String(img._id)));
   const byToken = {};
   kept.forEach((img) => (byToken[`e${img._id}`] = { _id: img._id, image_path: img.image_path, type: img.type }));
   files.forEach((f, i) => (byToken[`n${i}`] = { image_path: f.relPath }));
+  links.forEach((l, i) => (byToken[`l${i}`] = l));
 
   const order = parseJSON(body.image_order, []).filter((t) => byToken[t]);
   Object.keys(byToken).forEach((t) => !order.includes(t) && order.push(t));
@@ -153,12 +174,15 @@ router.post("/", imagesUpload, async (req, res) => {
   const files = req.files || [];
   const { errors, fields } = readFields(req.body);
   await withCategories(req.body, errors, fields);
+  const { links, bad } = readMediaLinks(req.body);
+  if (bad.length) errors.images = "Media links must start with http:// or https://";
+  if (files.length + links.length > 10) errors.images = "Max 10 images";
   if (Object.keys(errors).length) {
     files.forEach((f) => removeFile(f.relPath));
     return fail(res, 422, "Please check the form", errors);
   }
 
-  const { images } = buildImages([], files, req.body);
+  const { images } = buildImages([], files, req.body, links);
   const product = await Product.create({ ...fields, images, slug: await uniqueSlug(fields.title) });
   ok(res, product, {}, "Product created");
 });
@@ -168,12 +192,14 @@ router.post("/:id", imagesUpload, async (req, res) => {
   const product = await Product.findById(req.params.id);
   const { errors, fields } = readFields(req.body);
   if (product) await withCategories(req.body, errors, fields);
+  const { links, bad } = readMediaLinks(req.body);
+  if (bad.length) errors.images = "Media links must start with http:// or https://";
   if (!product || Object.keys(errors).length) {
     files.forEach((f) => removeFile(f.relPath));
     return product ? fail(res, 422, "Please check the form", errors) : fail(res, 404, "Product not found");
   }
 
-  const { images, removed } = buildImages(product.images, files, req.body);
+  const { images, removed } = buildImages(product.images, files, req.body, links);
   if (images.length > 10) {
     files.forEach((f) => removeFile(f.relPath));
     return fail(res, 422, "Max 10 images", { images: "Max 10 images" });

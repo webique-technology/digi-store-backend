@@ -11,6 +11,7 @@ const helmet = require("helmet");
 const cookieParser = require("cookie-parser");
 const connectDB = require("./config/db");
 const logger = require("./config/logger");
+const { redactUrl } = require("./utils/pii");
 const { fail } = require("./utils/respond");
 const { MAX_UPLOAD_MB } = require("./utils/images");
 
@@ -32,10 +33,10 @@ app.use(
     logger,
     autoLogging: { ignore: (req) => !req.url.startsWith("/api") },
     customLogLevel: (req, res, err) => (err || res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info"),
-    customSuccessMessage: (req, res, time) => `${req.method} ${req.originalUrl} ${res.statusCode} ${Math.round(time)}ms`,
-    customErrorMessage: (req, res, err) => `${req.method} ${req.originalUrl} ${res.statusCode} ${err.message}`,
+    customSuccessMessage: (req, res, time) => `${req.method} ${redactUrl(req.originalUrl)} ${res.statusCode} ${Math.round(time)}ms`,
+    customErrorMessage: (req, res, err) => `${req.method} ${redactUrl(req.originalUrl)} ${res.statusCode} ${err.message}`,
     serializers: {
-      req: (req) => ({ id: req.id, method: req.method, url: req.url, ip: req.remoteAddress }),
+      req: (req) => ({ id: req.id, method: req.method, url: redactUrl(req.url), ip: req.remoteAddress }),
       res: (res) => ({ statusCode: res.statusCode }),
     },
   })

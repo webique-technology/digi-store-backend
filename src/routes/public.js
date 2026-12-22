@@ -11,7 +11,6 @@ const { customerAuth } = require("../middleware/auth");
 const rateLimit = require("../middleware/rateLimit");
 const phonepe = require("../utils/phonepe");
 const payments = require("../services/payments");
-const sms = require("../services/sms");
 const { getAnnouncement, getShipping } = require("../utils/settings");
 const { ok, fail, paginate, pageMeta, escapeRegex } = require("../utils/respond");
 const { round, unitPrice, effectivePrice, shippingFor, applyCoupon } = require("../utils/pricing");
@@ -335,7 +334,6 @@ router.post("/orders", orderLimiter, customerAuth, async (req, res) => {
     throw err;
   }
 
-  if (method === "cod") sms.notifyOrder(order._id, "placed");
   await orderResponse(res, method === "phonepe" ? await Order.findById(order._id).select("+access_nonce") : order);
 });
 
