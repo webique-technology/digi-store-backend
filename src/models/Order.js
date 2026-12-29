@@ -37,6 +37,9 @@ const trackEventSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// Browser details Meta uses to match the Purchase event to an ad click
+const metaClientSchema = new mongoose.Schema({ ip: String, user_agent: String, fbp: String, fbc: String }, { _id: false });
+
 const orderSchema = new mongoose.Schema(
   {
     order_number: { type: String, required: true, unique: true },
@@ -131,6 +134,7 @@ const orderSchema = new mongoose.Schema(
     idempotency_key: { type: String, select: false },
     request_hash: { type: String, select: false },
     access_nonce: { type: String, select: false },
+    meta_client: { type: metaClientSchema, select: false },
   },
   { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } }
 );

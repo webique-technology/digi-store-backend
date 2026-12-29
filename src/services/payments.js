@@ -5,6 +5,7 @@ const Coupon = require("../models/Coupon");
 const logger = require("../config/logger");
 const phonepe = require("../utils/phonepe");
 const audit = require("./paymentAudit");
+const meta = require("./meta");
 
 const EXPIRE_AFTER_S = 1200;
 const MAX_ATTEMPTS = 5;
@@ -50,6 +51,9 @@ const nextSyncDelay = (order) => {
   return 60 * 60 * 1000;
 };
 
+// Not awaited: a slow answer from Meta must not hold up the payment
+const trackPurchase = (order) => meta.purchase(order._id, `${siteUrl()}/payment/status`);
+
 // Every transition is a conditional update on payment_status, so webhooks, the status page and the
 // reconciler can all race on the same order and only one of them applies the change.
 const markPaid = async (order, attemptId, status, source) => {
@@ -85,6 +89,7 @@ const markPaid = async (order, attemptId, status, source) => {
   if (fromPending) {
     logger.info({ order: order.order_number, attemptId, source }, "PhonePe payment completed");
     await paidEvent("payment.completed");
+    trackPurchase(order);
     return fromPending;
   }
 
@@ -98,6 +103,7 @@ const markPaid = async (order, attemptId, status, source) => {
     await retakeStock(revived);
     await paidEvent("payment.completed_late", "Paid after the order had been released; order restored and stock taken again");
     logger.warn({ order: order.order_number, attemptId }, "PhonePe payment completed after the order was released; order restored");
+    trackPurchase(order);
     return revived;
   }
   return Order.findById(order._id);

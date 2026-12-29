@@ -4,6 +4,7 @@ const logger = require("../config/logger");
 const phonepe = require("../utils/phonepe");
 const payments = require("../services/payments");
 const audit = require("../services/paymentAudit");
+const meta = require("../services/meta");
 const rateLimit = require("../middleware/rateLimit");
 const { optionalCustomer } = require("../middleware/auth");
 const { ok, fail } = require("../utils/respond");
@@ -41,6 +42,7 @@ router.get("/phonepe/orders/:orderNumber", statusLimiter, optionalCustomer, asyn
     name: order.customer_name,
     phone: order.phone,
     total: order.total,
+    items: meta.purchaseItems(order),
     transaction_id: order.payment_status === "paid" ? order.payment?.transaction_id || null : null,
     ...(resumable ? { redirect_url: last.redirect_url } : {}),
   });

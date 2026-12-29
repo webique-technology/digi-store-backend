@@ -95,6 +95,36 @@ router.patch("/:id", async (req, res) => {
   ok(res, order, {}, "Order updated");
 });
 
+const DELETE_PHRASE = "delete order";
+
+// Orders with money or a parcel still moving have to be settled first
+const deleteBlock = (order) => {
+  if (order.payment_status === "pending") return "This order is still waiting for payment";
+  if (["INITIATING", "PENDING"].includes(order.refund?.state)) return "The refund for this order is still being processed. Delete it once the refund completes.";
+  if (order.status === "cancelled" || order.status === "delivered") return null;
+  if (order.payment_method === "phonepe" && order.payment_status === "paid") return "This order is paid. Use Cancel & refund before deleting it.";
+  if (order.shipment?.provider === "shiprocket" && order.shipment.sr_order_id) return "Cancel the Shiprocket shipment before deleting this order";
+  return null;
+};
+
+// Permanently removes an order. Its payment events and the admin activity log are kept.
+router.delete("/:id", async (req, res) => {
+  if (String(req.body.confirm || "").trim().toLowerCase() !== DELETE_PHRASE)
+    return fail(res, 422, `Type "${DELETE_PHRASE}" to confirm`, { confirm: `Type "${DELETE_PHRASE}" to confirm` });
+
+  const order = await Order.findById(req.params.id);
+  if (!order) return fail(res, 404, "Order not found");
+  const blocked = deleteBlock(order);
+  if (blocked) return fail(res, 422, blocked);
+
+  // Matching updated_at skips the delete if a payment, refund or another admin changed the order meanwhile
+  const deleted = await Order.findOneAndDelete({ _id: order._id, updated_at: order.updated_at });
+  if (!deleted) return fail(res, 409, "This order was just updated. Reload and try again.");
+  if (["new", "confirmed"].includes(deleted.status)) await payments.releaseStock(deleted);
+  logger.info({ order: deleted.order_number, admin: String(req.admin._id) }, "Order deleted");
+  ok(res, null, {}, `Order ${deleted.order_number} deleted`);
+});
+
 // Sets or clears the courier AWB. Setting one moves a new/confirmed order to shipped and fetches tracking.
 router.put("/:id/shipment", async (req, res) => {
   const awb = String(req.body.awb || "").replace(/\s+/g, "");

@@ -11,6 +11,7 @@ const { customerAuth } = require("../middleware/auth");
 const rateLimit = require("../middleware/rateLimit");
 const phonepe = require("../utils/phonepe");
 const payments = require("../services/payments");
+const meta = require("../services/meta");
 const { getAnnouncement, getShipping } = require("../utils/settings");
 const { ok, fail, paginate, pageMeta, escapeRegex } = require("../utils/respond");
 const { round, unitPrice, effectivePrice, shippingFor, applyCoupon } = require("../utils/pricing");
@@ -323,6 +324,7 @@ router.post("/orders", orderLimiter, customerAuth, async (req, res) => {
       payment_method: method,
       payment_status: method === "phonepe" ? "pending" : "unpaid",
       ...(key ? { idempotency_key: key, request_hash: hash } : {}),
+      ...(meta.enabled ? { meta_client: meta.clientOf(req) } : {}),
       ...(method === "phonepe" ? { access_nonce: crypto.randomBytes(16).toString("hex") } : {}),
     });
   } catch (err) {
