@@ -6,6 +6,7 @@ const logger = require("../config/logger");
 const phonepe = require("../utils/phonepe");
 const audit = require("./paymentAudit");
 const meta = require("./meta");
+const orderAlert = require("./orderAlert");
 
 const EXPIRE_AFTER_S = 1200;
 const MAX_ATTEMPTS = 5;
@@ -90,6 +91,7 @@ const markPaid = async (order, attemptId, status, source) => {
     logger.info({ order: order.order_number, attemptId, source }, "PhonePe payment completed");
     await paidEvent("payment.completed");
     trackPurchase(order);
+    orderAlert.newOrder(fromPending, siteUrl());
     return fromPending;
   }
 
@@ -104,6 +106,7 @@ const markPaid = async (order, attemptId, status, source) => {
     await paidEvent("payment.completed_late", "Paid after the order had been released; order restored and stock taken again");
     logger.warn({ order: order.order_number, attemptId }, "PhonePe payment completed after the order was released; order restored");
     trackPurchase(order);
+    orderAlert.newOrder(revived, siteUrl());
     return revived;
   }
   return Order.findById(order._id);
